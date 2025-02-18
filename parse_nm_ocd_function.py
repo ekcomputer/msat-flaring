@@ -123,9 +123,9 @@ def parse_incident_html(file_path):
 
     return final_df
 
+if __name__ == "__main__":
+    # Example Usage for single file:
+    df = parse_incident_html("OCD Permitting - Incidents.html")
+    pass
 
-# Example Usage for single file:
-df = parse_incident_html("OCD Permitting - Incidents.html")
-pass
-
-# Example Usage for single file:
+    # Example Usage for single file:
