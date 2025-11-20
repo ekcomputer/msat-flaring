@@ -3,10 +3,13 @@ import re
 import pandas as pd
 from bs4 import BeautifulSoup
 
-"""V2 as function"""
+"""V2 as function. TODO: convert material released and percentages to floats, datetimes in standard format, add more metadata from html and incident number"""
 
 def parse_incident_html(file_path):
-    """Extracts relevant fields from an incident HTML file and returns a DataFrame with materials concatenated properly."""
+    """Extracts relevant fields from an incident HTML file and returns a DataFrame with materials concatenated properly.
+
+    1 mcf ch4 is 20.3 kg
+    """
 
     # Load the HTML file
     with open(file_path, "r", encoding="utf-8") as file:

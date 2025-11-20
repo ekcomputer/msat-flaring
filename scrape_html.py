@@ -59,7 +59,7 @@ def download_incidents(df, out_dir, url_base):
         download_html(incident_id, out_dir, url_base)
 
 
-def parse_incidents_to_gdb(out_dir, gdb_path, gdb_layer):
+def parse_incidents_to_geospatial(out_dir, gdb_path, gdb_layer):
     """
     Parses all HTML files in out_dir, extracts data, converts to GeoDataFrame, and exports as .gdb.
 
@@ -121,11 +121,11 @@ if __name__ == "__main__":
     )
 
     # Run the function
-    download_incidents(df, out_dir, url_base)
+    # download_incidents(df, out_dir, url_base)
 
     # Example Usage for gdb:
-    gdb_path = "/Volumes/metis/Salata-industry-emissions/new-mexico-ocd/html_scraping/shp/nm_incidents.gpkg"
-    gdb_layer = "EmissionsIncidentData"  # Layer name in the .gdb
+    spatial_path = "/Volumes/metis/Salata-industry-emissions/new-mexico-ocd/html_scraping/shp/nm_incidents.gpkg"
+    layer_name = "EmissionsIncidentData"  # Layer name in the .gdb
 
     # Run the function
-    # parse_incidents_to_gdb(out_dir, gdb_path, gdb_layer)
+    parse_incidents_to_geospatial(out_dir, spatial_path, layer_name)
