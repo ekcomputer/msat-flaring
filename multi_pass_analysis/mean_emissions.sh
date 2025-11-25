@@ -7,11 +7,13 @@ set -euo pipefail
 # /Volumes/metis/MSAT/l4_core/multi_pass_analysis/t53_widyan -t_srs EPSG:32638
 
 # bash /Users/ekyzivat/Library/CloudStorage/Dropbox/Python/msat-background-offset/notebooks/multi_pass_analysis/mean_emissions.sh \
+# Use for Iraq/Iran/Kuwait scenes
 # /Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_55_92_53 -t_srs '+proj=tmerc +lat_0=30.1 +lon_0=48.9 +k=0.9996 +x_0=0 +y_0=0 +datum=WGS84 +units=m +no_defs'
 
 l4_local_dir=$1
 shift || true                      # drop the first arg
 projection_args=( "$@" )  # Default to "" if no second argument is provided
+# Use for Iraq/Iran only (more N)
 # e.g. -t_srs '+proj=tmerc +lat_0=31.2 +lon_0=48.6 +k=0.9996 +x_0=0 +y_0=0 +datum=WGS84 +units=m +no_defs'
 
 outdir="${l4_local_dir}/mean"
