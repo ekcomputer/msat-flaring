@@ -68,10 +68,13 @@ vars_joined="$(IFS=,; echo "${vars[*]}")"
 
 # Build sum and count expressions band-by-band
 sum_terms=()
+cnt_terms=()
 for L in "${vars[@]}"; do
     sum_terms+=("numpy.where(numpy.isfinite(${L}) & (${L} > $THRESH), 1, 0)")
+  cnt_terms+=("numpy.isfinite(${L}).astype(numpy.uint16)")
 done
 sum_expr="$(IFS=+; echo "${sum_terms[*]}")"
+cnt_expr="$(IFS=+; echo "${cnt_terms[*]}")"
 
 # SUM across bands
 gdal_calc.py --quiet \
@@ -81,12 +84,28 @@ gdal_calc.py --quiet \
   --creation-option="COMPRESS=DEFLATE" \
   --outfile "${wrk}/sumif_250m.tif"
 
+# # COUNT(valid) across bands
+# gdal_calc.py --quiet \
+#   "${calc_args[@]}" \
+#   --calc="${cnt_expr}" \
+#   --NoDataValue=0 --type=UInt16 --overwrite --hideNoData \
+#   --creation-option="COMPRESS=DEFLATE" \
+#   --outfile "${wrk}/count_250m.tif"
+
+# Persistence = count of significant / count of valid
+gdal_calc.py --quiet \
+  -A "${wrk}/sumif_250m.tif" -B "${wrk}/count_250m.tif" \
+  --calc="A / numpy.where(B==0, numpy.nan, B)" \
+  --NoDataValue=nan --type=Float32 --overwrite --hideNoData \
+  --creation-option="COMPRESS=DEFLATE" \
+  --outfile "${wrk}/sumif_norm_250m.tif"
+
 # 4) Resample back to 4 km using max resampling and -tap
 gdalwarp -q \
   -r max -tr 4000 -4000 -tap \
   -multi -wo NUM_THREADS=ALL_CPUS \
   -of GTiff \
   -co COMPRESS=DEFLATE -co TILED=YES -co BIGTIFF=IF_SAFER \
- "${wrk}/sumif_250m.tif" "${outdir}/sumif_gt${THRESH}_4km.tif"
+ "${wrk}/sumif_norm_250m.tif" "${outdir}/persistence_gt${THRESH}_4km.tif"
 
-echo "Done → ${outdir}/sumif_gt${THRESH}_4km.tif"
+echo "Done → ${outdir}/persistence_gt${THRESH}_4km.tif"
