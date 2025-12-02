@@ -93,6 +93,33 @@ def combine_by_sum(
     return target
 
 
+def aggregate_by_id(df, id_field: str = "IDMYC") -> gpd.GeoDataFrame:
+    """
+    Group by `id_field`. For numeric columns take the mean, for all other columns take the first value.
+
+    Assumptions:
+    * Close to the aggregated come from different days, which is why they are averaged, not summed
+    * plums to the aggregated have the same match up to id_field2 (or lack thereof)
+    """
+    if id_field not in df.columns:
+        raise KeyError(f"id field '{id_field}' not found in dataframe")
+
+    # numeric columns (exclude the id field)
+    numeric_cols = df.select_dtypes(include=[np.number]).columns.tolist()
+    if id_field in numeric_cols:
+        numeric_cols.remove(id_field)
+
+    # other columns (exclude id and geometry)
+    other_cols = [c for c in df.columns if c not in numeric_cols + [id_field]]
+
+    agg_map = {c: "mean" for c in numeric_cols}
+    agg_map.update({c: "first" for c in other_cols})
+
+    grouped = df.groupby(id_field, dropna=False).agg(agg_map).reset_index()
+
+    return grouped
+
+
 if __name__ == "__main__":
     # Example usage
     merged_df = load_and_join()
@@ -104,6 +131,7 @@ if __name__ == "__main__":
         out_field="Detection freq. mean",
         mean=True,
     )
-    combined_df.to_csv(combined_MSAT_plumes_VNF_pth)
+    grouped = aggregate_by_id(combined_df)
+    grouped.to_csv(combined_MSAT_plumes_VNF_pth)
     print(f"wrote: {combined_MSAT_plumes_VNF_pth}")
     print(combined_df.head())
