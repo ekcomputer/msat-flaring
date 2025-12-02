@@ -1,8 +1,10 @@
 from typing import Optional, Sequence
+
 import geopandas as gpd
 import pandas as pd
 
 # joins.py
+combined_MSAT_plumes_VNF_pth = "/Volumes/metis/MSAT/l4_di/data/pruned_merged/origins_jn_flares.csv"
 
 
 def load_and_join(
@@ -20,7 +22,7 @@ def load_and_join(
     The left (plumes) geometry is preserved. Flare geometries are kept as
     geometry_flare1, geometry_flare2 columns (if present).
     """
-    plumes = gpd.read_file(plumes_path)
+    plumes = gpd.read_file(plumes_path).dropna(subset=id_field)
     flares = gpd.read_file(flares_path)
 
     # object type
@@ -28,48 +30,39 @@ def load_and_join(
     plumes[id_field2] = plumes[id_field2].astype(float)
     flares[id_field] = flares[id_field].astype(float)
 
-    # Prepare copies to preserve flare geometries under different column names
-    flares1 = flares.copy()
-    flares1["geometry_flare"] = flares1.geometry
-    flares1 = flares1.drop(columns="geometry")
-
     # First inner join on id_field
-    if id_field not in plumes.columns or id_field not in flares1.columns:
+    if id_field not in plumes.columns or id_field not in flares.columns:
         raise KeyError(f"Required id field '{id_field}' not found in both inputs.")
     merged = plumes.merge(
-        flares1,
+        flares,
         how="inner",
         on=id_field,
         suffixes=("", "_flare"),
+        # validate="m:1",
     )
-    # Ensure geometry column is the original left geometry
-    merged = gpd.GeoDataFrame(merged, geometry=plumes.geometry.name, crs=plumes.crs)
 
     # Second join: if left has id_field2, join flares again (as flare2)
     if id_field2 in merged.columns:
         flares2 = flares.copy()
-        flares2["geometry_flare2"] = flares2.geometry
         flares2 = flares2.drop(columns="geometry")
 
         # right_on is id_field from flares2
         merged = merged.merge(
-            flares2,
-            how="inner",
+            flares2.fillna(-99),
+            how="left",
             left_on=id_field2,
             right_on=id_field,
             suffixes=("", "_flare2"),
         )
-        # restore left geometry column as active geometry
-        merged = gpd.GeoDataFrame(merged, geometry=plumes.geometry.name, crs=plumes.crs)
 
     return merged
 
 
 def combine_by_sum(
-    gdf: gpd.GeoDataFrame,
-    primary_field: str = "IDMYC",
-    secondary_field: str = "IDMYC2",
-    out_field: str = "IMYC_total",
+    df,
+    primary_field: str = "BCM 2024",
+    secondary_field: str = "BCM 2024_flare2",
+    out_field: str = "BCM_total",
     inplace: bool = False,
 ) -> gpd.GeoDataFrame:
     """
@@ -77,10 +70,10 @@ def combine_by_sum(
     If secondary_field does not exist, the output equals primary_field.
     Returns a GeoDataFrame (modified copy unless inplace=True).
     """
-    if primary_field not in gdf.columns:
+    if primary_field not in df.columns:
         raise KeyError(f"Primary field '{primary_field}' not found in GeoDataFrame.")
 
-    target = gdf if inplace else gdf.copy()
+    target = df if inplace else df.copy()
     primary = pd.to_numeric(target[primary_field], errors="coerce").fillna(0)
 
     if secondary_field in target.columns:
@@ -95,6 +88,8 @@ def combine_by_sum(
 
 if __name__ == "__main__":
     # Example usage
-    merged_gdf = load_and_join()
-    combined_gdf = combine_by_sum(merged_gdf)
-    print(combined_gdf.head())
+    merged_df = load_and_join()
+    combined_df = combine_by_sum(merged_df)
+    combined_df.to_csv(combined_MSAT_plumes_VNF_pth)
+    print(f"wrote: {combined_MSAT_plumes_VNF_pth}")
+    print(combined_df.head())
