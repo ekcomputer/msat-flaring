@@ -1,6 +1,7 @@
 from typing import Optional, Sequence
 
 import geopandas as gpd
+import numpy as np
 import pandas as pd
 
 # joins.py
@@ -64,6 +65,7 @@ def combine_by_sum(
     secondary_field: str = "BCM 2024_flare2",
     out_field: str = "BCM_total",
     inplace: bool = False,
+    mean: bool = False,
 ) -> gpd.GeoDataFrame:
     """
     Create a summed field = primary_field + secondary_field (treat NaN as 0).
@@ -78,7 +80,12 @@ def combine_by_sum(
 
     if secondary_field in target.columns:
         secondary = pd.to_numeric(target[secondary_field], errors="coerce").fillna(0)
-        target[out_field] = primary + secondary
+        if mean is True:
+            # If secondary is 0 use primary, otherwise compute mean
+            # target[out_field] = primary
+            target[out_field] = np.where(secondary > 0, (primary + secondary) / 2, primary)
+        else:
+            target[out_field] = primary + secondary
     else:
         # If secondary doesn't exist, just copy primary into out_field
         target[out_field] = primary
@@ -90,6 +97,13 @@ if __name__ == "__main__":
     # Example usage
     merged_df = load_and_join()
     combined_df = combine_by_sum(merged_df)
+    combined_df = combine_by_sum(
+        combined_df,
+        primary_field="Detection freq. 2024",
+        secondary_field="Detection freq. 2024_flare2",
+        out_field="Detection freq. mean",
+        mean=True,
+    )
     combined_df.to_csv(combined_MSAT_plumes_VNF_pth)
     print(f"wrote: {combined_MSAT_plumes_VNF_pth}")
     print(combined_df.head())
