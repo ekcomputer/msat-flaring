@@ -106,11 +106,12 @@ def aggregate_by_id(
     df, id_field: str = "IDMYC", numeric_agg="mean", std_cols=[]
 ) -> gpd.GeoDataFrame:
     """
-    Group by `id_field`. For numeric columns take the mean, for all other columns take the first value.
+    Group by `id_field`. For numeric columns take the operation in numeric_agg (default=mean),
+    for all other columns take the first value.
 
     Assumptions:
-    * Close to the aggregated come from different days, which is why they are averaged, not summed
-    * plums to the aggregated have the same match up to id_field2 (or lack thereof)
+    * plumes to be  aggregated come from different days, which is why they are averaged, not summed
+    * plumes to be aggregated have the same match up to id_field2 (or lack thereof)
     """
     if id_field not in df.columns:
         raise KeyError(f"id field '{id_field}' not found in dataframe")
@@ -163,11 +164,8 @@ def join_imeo(
     """
     Load plumes (left) and flares (right) GeoPackages and perform:
       1) inner merge on `id_field` (left plumes x right flares)
-      2) if `id_field2` exists in the left (plumes) table, merge again
-         left_on=id_field2, right_on=id_field (also inner join)
 
-    The left (plumes) geometry is preserved. Flare geometries are kept as
-    geometry_flare1, geometry_flare2 columns (if present).
+    Flare geometries are kept as geometry_flare1
     """
     flares = gpd.read_file(flares_path)
 
@@ -224,6 +222,7 @@ def aggregate_sub_flares(
 
 
 def drop_second_index(grouped_by_flare, id_field="IDMYC"):
+    """To prep for aggregate_by_id in the case where `grouped_by_flare` has a column multi-index"""
     # keep only columns where the second-level is "mean" or "First", plus the id column,
     # then drop the MultiIndex by flattening names (e.g. "col_mean", "col_count")
 
