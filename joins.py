@@ -6,9 +6,15 @@ import pandas as pd
 
 # joins.py
 combined_MSAT_plumes_VNF_pth = "/Volumes/metis/MSAT/l4_di/data/pruned_merged/origins_jn_flares.csv"
+combined_IMEO_plumes_VNF_pth = (
+    "/Volumes/metis/Salata-industry-emissions/IMEO/shp/edk_out/unep_jn_vnf.csv"
+)
+########################
+# MSAT plumes joined VNF
+########################
 
 
-def load_and_join(
+def load_and_join_msat(
     plumes_path: str = "/Volumes/metis/MSAT/l4_di/data/pruned_merged/origins_t53t55t92.gpkg",
     flares_path: str = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/shp/VIIRS_Global_flaring_d.7_slope_0.029353_2024_v20240730_web_IDmatch.gpkg",
     id_field: str = "IDMYC",
@@ -71,6 +77,9 @@ def combine_by_sum(
     Create a summed field = primary_field + secondary_field (treat NaN as 0).
     If secondary_field does not exist, the output equals primary_field.
     Returns a GeoDataFrame (modified copy unless inplace=True).
+
+    Used when one plume is near two flares and I want to sum the flare volumes
+    as indicated by a second column indicating the secondary flare
     """
     if primary_field not in df.columns:
         raise KeyError(f"Primary field '{primary_field}' not found in GeoDataFrame.")
@@ -93,7 +102,9 @@ def combine_by_sum(
     return target
 
 
-def aggregate_by_id(df, id_field: str = "IDMYC") -> gpd.GeoDataFrame:
+def aggregate_by_id(
+    df, id_field: str = "IDMYC", numeric_agg="mean", std_cols=[]
+) -> gpd.GeoDataFrame:
     """
     Group by `id_field`. For numeric columns take the mean, for all other columns take the first value.
 
@@ -112,17 +123,131 @@ def aggregate_by_id(df, id_field: str = "IDMYC") -> gpd.GeoDataFrame:
     # other columns (exclude id and geometry)
     other_cols = [c for c in df.columns if c not in numeric_cols + [id_field]]
 
-    agg_map = {c: "mean" for c in numeric_cols}
+    agg_map = {c: numeric_agg for c in numeric_cols}
     agg_map.update({c: "first" for c in other_cols})
+    if std_cols:
+        agg_map.update({c: ["mean", "std", "count"] for c in std_cols})
 
     grouped = df.groupby(id_field, dropna=False).agg(agg_map).reset_index()
 
     return grouped
 
 
+########################
+# IMEO plumes joined VNF
+########################
+
+
+def load_imeo(
+    plumes_path: str = "/Volumes/metis/Salata-industry-emissions/IMEO/shp/edk_out/unep_methanedata_detected_plumes.gpkg",
+    id_field: str = "IDMYC",
+) -> gpd.GeoDataFrame:
+    """ """
+    plumes = gpd.read_file(plumes_path).dropna(subset=id_field)
+
+    # object type
+    plumes[id_field] = plumes[id_field].astype(str)
+
+    # First inner join on id_field
+    if id_field not in plumes.columns:
+        raise KeyError(f"Required id field '{id_field}' not found in both inputs.")
+
+    return plumes
+
+
+def join_imeo(
+    plumes,
+    flares_path: str = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/shp/VIIRS_Global_flaring_d.7_slope_0.029353_2024_v20240730_web_IDmatch.gpkg",
+    id_field: str = "IDMYC",
+) -> gpd.GeoDataFrame:
+    """
+    Load plumes (left) and flares (right) GeoPackages and perform:
+      1) inner merge on `id_field` (left plumes x right flares)
+      2) if `id_field2` exists in the left (plumes) table, merge again
+         left_on=id_field2, right_on=id_field (also inner join)
+
+    The left (plumes) geometry is preserved. Flare geometries are kept as
+    geometry_flare1, geometry_flare2 columns (if present).
+    """
+    flares = gpd.read_file(flares_path)
+
+    # object type
+    plumes[id_field] = plumes[id_field].astype(str)
+    flares[id_field] = flares[id_field].astype(str)
+
+    # First inner join on id_field
+    if id_field not in plumes.columns or id_field not in flares.columns:
+        raise KeyError(f"Required id field '{id_field}' not found in both inputs.")
+    merged = plumes.merge(
+        flares,
+        how="inner",
+        on=id_field,
+        suffixes=("", "_flare"),
+        # validate="m:1",
+    )
+    return merged
+
+
+def aggregate_sub_flares(
+    df,
+    sub_flare_field: str = "IDMYC_sub",
+    flare_field: str = "IDMYC",
+    inplace: bool = False,
+) -> gpd.GeoDataFrame:
+    """
+    Create a new column `flare_field` by removing all alphabetic characters
+    from the values in `sub_flare_field`. Non-string and NaN values are preserved
+    as missing (pd.NA). Returns a modified copy unless inplace=True.
+
+    Used when one plume is near two flares, as indicated by a numeric index after the flare ID
+    """
+    if sub_flare_field not in df.columns:
+        raise KeyError(f"Field '{sub_flare_field}' not found in dataframe")
+
+    target = df if inplace else df.copy()
+
+    s = target[sub_flare_field]
+    mask = s.notna()
+
+    # Work on string representation only for non-null values
+    s_str = s.astype(str).where(mask)
+
+    # Remove alphabetic characters (A-Z, a-z)
+    cleaned = s_str.str.replace(r"[A-Za-z]", "", regex=True).str.strip()
+
+    # Convert empty strings back to NA
+    cleaned = cleaned.replace({"": pd.NA, "nan": pd.NA})
+
+    target[flare_field] = cleaned.astype(float)
+
+    return target
+
+
+def drop_second_index(grouped_by_flare, id_field="IDMYC"):
+    # keep only columns where the second-level is "mean" or "First", plus the id column,
+    # then drop the MultiIndex by flattening names (e.g. "col_mean", "col_count")
+
+    if isinstance(grouped_by_flare.columns, pd.MultiIndex):
+        lvl0 = grouped_by_flare.columns.get_level_values(0)
+        lvl1 = grouped_by_flare.columns.get_level_values(1)
+        keep_mask = [(l1 in ("mean", "first")) or (l0 == id_field) for l0, l1 in zip(lvl0, lvl1)]
+        grouped_by_flare = grouped_by_flare.loc[:, keep_mask].copy()
+    else:
+        raise
+    # remove any row that resulted in a missing id after the operations
+    # if id_field in grouped_by_flare.columns:
+    #     grouped_by_flare.T.reset_index(level=[1], drop=True).T
+    #     grouped_by_flare = grouped_by_flare.dropna(subset=[id_field]).copy()
+    # return grouped_by_flare
+    dropped = grouped_by_flare.T.reset_index(level=[1], drop=True).T
+    # infer dtypes in dropped
+    dropped = dropped.infer_objects()
+    return dropped
+
+
 if __name__ == "__main__":
-    # Example usage
-    merged_df = load_and_join()
+    # Example usage for MSAT
+    merged_df = load_and_join_msat()
     combined_df = combine_by_sum(merged_df)
     combined_df = combine_by_sum(
         combined_df,
@@ -135,3 +260,25 @@ if __name__ == "__main__":
     grouped.to_csv(combined_MSAT_plumes_VNF_pth)
     print(f"wrote: {combined_MSAT_plumes_VNF_pth}")
     print(combined_df.head())
+
+    # # Example usage for IMEO
+    # imeo_df = load_imeo()
+    # grouped_by_sub_flare = aggregate_by_id(imeo_df, std_cols=["ch4_fluxrate"])
+    # # sum sub-plumes
+    # grouped_by_flare = aggregate_sub_flares(
+    #     grouped_by_sub_flare.rename(columns={"IDMYC": "IDMYC_sub"})
+    # )
+    # # drop_second_index: and ignore any std and count stats for now
+    # grouped_sum = aggregate_by_id(drop_second_index(grouped_by_flare), numeric_agg="sum")
+    # merged_df = join_imeo(grouped_sum)
+    # # TODO: mean of detection freq
+    # # combined_df = combine_by_sum(
+    # #     combined_df,
+    # #     primary_field="Detection freq. 2024",
+    # #     secondary_field="Detection freq. 2024_flare2",
+    # #     out_field="Detection freq. mean",
+    # #     mean=True,
+    # # )
+    # merged_df.to_csv(combined_IMEO_plumes_VNF_pth)
+    # print(f"wrote: {combined_IMEO_plumes_VNF_pth}")
+    # print(merged_df.head())
