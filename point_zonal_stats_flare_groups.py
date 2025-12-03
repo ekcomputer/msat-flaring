@@ -3,7 +3,7 @@ import numpy as np
 
 """TODO:
 * 3 points with Null IDMYC don't make it into output
-* Fix, or change join to inner
+* Fix, then change join to inner
 """
 # Paths
 points_path = "file:///Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_55_92_53_selected_v2/James/edk_out/_geoprocessing/VIIRS24_reproj_b8km.gpkg"
@@ -15,6 +15,7 @@ id_field = "index_right"
 points = gpd.read_file(points_path)
 polygons = gpd.read_file(polygons_path)
 points["agg count"] = 1
+points.fillna(-9999, inplace=True)
 
 # remove fields
 polygons = gpd.GeoDataFrame(geometry=polygons.geometry, crs=polygons.crs)
@@ -41,7 +42,7 @@ agg_map["agg count"] = "sum"
 summary = joined.groupby(id_field, as_index=True).agg(agg_map)
 
 # Merge the summed values back to the polygon layer
-result = polygons.merge(summary, left_index=True, right_on=id_field, how="left")
+result = polygons.merge(summary, left_index=True, right_on=id_field, how="inner")  # right
 
 # Write out result (with geometry preserved)
 result.to_file(output_path, driver="GPKG")
