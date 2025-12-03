@@ -244,21 +244,53 @@ def drop_second_index(grouped_by_flare, id_field="IDMYC"):
     return dropped
 
 
+def aggregate_imeo_by_auto_vnf(
+    path: str = "/Volumes/metis/Salata-industry-emissions/IMEO/shp/edk_out/auto-join/unep_jn_vnf_global.gpkg",
+    id_field: str = "IDMYC",
+) -> gpd.GeoDataFrame:
+    """
+    Load joined IMEO VNF from `path`, group by `id_field`, aggregate numeric columns by mean
+    and all other columns by first. Returns a GeoDataFrame.
+    """
+    plumes = gpd.read_file(path).dropna(subset=[id_field])
+
+    if id_field not in plumes.columns:
+        raise KeyError(f"Required id field '{id_field}' not found in input.")
+
+    # numeric columns (exclude the id field)
+    numeric_cols = plumes.select_dtypes(include=[np.number]).columns.tolist()
+    if id_field in numeric_cols:
+        numeric_cols.remove(id_field)
+
+    # other columns (exclude numeric cols and id)
+    other_cols = [c for c in plumes.columns if c not in numeric_cols + [id_field]]
+
+    agg_map = {c: "mean" for c in numeric_cols}
+    agg_map.update({c: "first" for c in other_cols})
+
+    grouped = plumes.groupby(id_field, dropna=False).agg(agg_map).reset_index()
+
+    # ensure GeoDataFrame and preserve CRS if geometry present
+    if "geometry" in grouped.columns:
+        return gpd.GeoDataFrame(grouped, geometry="geometry", crs=plumes.crs)
+    return gpd.GeoDataFrame(grouped, crs=plumes.crs)
+
+
 if __name__ == "__main__":
     # Example usage for MSAT
-    merged_df = load_and_join_msat()
-    combined_df = combine_by_sum(merged_df)
-    combined_df = combine_by_sum(
-        combined_df,
-        primary_field="Detection freq. 2024",
-        secondary_field="Detection freq. 2024_flare2",
-        out_field="Detection freq. mean",
-        mean=True,
-    )
-    grouped = aggregate_by_id(combined_df)
-    grouped.to_csv(combined_MSAT_plumes_VNF_pth)
-    print(f"wrote: {combined_MSAT_plumes_VNF_pth}")
-    print(combined_df.head())
+    # merged_df = load_and_join_msat()
+    # combined_df = combine_by_sum(merged_df)
+    # combined_df = combine_by_sum(
+    #     combined_df,
+    #     primary_field="Detection freq. 2024",
+    #     secondary_field="Detection freq. 2024_flare2",
+    #     out_field="Detection freq. mean",
+    #     mean=True,
+    # )
+    # grouped = aggregate_by_id(combined_df)
+    # grouped.to_csv(combined_MSAT_plumes_VNF_pth)
+    # print(f"wrote: {combined_MSAT_plumes_VNF_pth}")
+    # print(combined_df.head())
 
     # # Example usage for IMEO
     # imeo_df = load_imeo()
@@ -281,3 +313,18 @@ if __name__ == "__main__":
     # merged_df.to_csv(combined_IMEO_plumes_VNF_pth)
     # print(f"wrote: {combined_IMEO_plumes_VNF_pth}")
     # print(merged_df.head())
+
+    # # Example usage for auto IMEO join
+    # df_imeo_auto_join = aggregate_imeo_by_auto_vnf(
+    #     "/Volumes/metis/Salata-industry-emissions/IMEO/shp/edk_out/auto-join/unep_jn_vnf_global.gpkg"
+    # )
+    # df_imeo_auto_join.to_file(
+    #     "/Volumes/metis/Salata-industry-emissions/IMEO/shp/edk_out/auto-join/unep_jn_vnf_global_agg.gpkg"
+    # )
+
+    df_imeo_auto_join = aggregate_imeo_by_auto_vnf(
+        "/Volumes/metis/Salata-industry-emissions/IMEO/shp/edk_out/auto-join/unep_jn_vnf_region.gpkg"
+    )
+    df_imeo_auto_join.to_file(
+        "/Volumes/metis/Salata-industry-emissions/IMEO/shp/edk_out/auto-join/unep_jn_vnf_region_agg.gpkg"
+    )
