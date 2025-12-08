@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# First arg: directory with input L4s
+# Second arg: threshold in kg/hr to use
+# Third arg: projection to use
+
 ## Hard-coded for 4 km to 250m resolution diff
 
 # Usage: bash /Users/ekyzivat/Library/CloudStorage/Dropbox/Python/msat-background-offset/notebooks/multi_pass_analysis/mean_emissions.sh \

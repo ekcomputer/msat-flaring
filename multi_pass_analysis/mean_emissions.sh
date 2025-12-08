@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# First arg: directory with input L4s
+# Second arg: projection to use
 ## Hard-coded for 4 km to 250m resolution diff
 
 # Usage: bash /Users/ekyzivat/Library/CloudStorage/Dropbox/Python/msat-background-offset/notebooks/multi_pass_analysis/mean_emissions.sh \
@@ -15,6 +17,8 @@ shift || true                      # drop the first arg
 projection_args=( "$@" )  # Default to "" if no second argument is provided
 # Use for Iraq/Iran only (more N)
 # e.g. -t_srs '+proj=tmerc +lat_0=31.2 +lon_0=48.6 +k=0.9996 +x_0=0 +y_0=0 +datum=WGS84 +units=m +no_defs'
+# Use for UAE/Dubai:
+# -t_srs "EPSG:32640"
 
 outdir="${l4_local_dir}/mean"
 wrk="${outdir}/_wrk"

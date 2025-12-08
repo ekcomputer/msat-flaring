@@ -1,7 +1,10 @@
 import geopandas as gpd
 import numpy as np
 
-"""TODO:
+"""
+Use for aggregating flares pre-marked as part of certain groups
+
+TODO:
 * 3 points with Null IDMYC don't make it into output
 * Fix, then change join to inner
 """
