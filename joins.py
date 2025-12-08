@@ -263,12 +263,20 @@ def aggregate_imeo_by_auto_vnf(
         numeric_cols.remove(id_field)
 
     # other columns (exclude numeric cols and id)
-    other_cols = [c for c in plumes.columns if c not in numeric_cols + [id_field]]
-
+    other_cols = [c for c in plumes.columns if c not in numeric_cols] + [id_field]
     agg_map = {c: "mean" for c in numeric_cols}
     agg_map.update({c: "first" for c in other_cols})
 
-    grouped = plumes.groupby(id_field, dropna=False).agg(agg_map).reset_index()
+    # First, group by location
+    plumes["lat"] = plumes.geometry.y
+    plumes["lon"] = plumes.geometry.x
+    grouped_by_loc = plumes.groupby(["lat", "lon"], dropna=False).agg(agg_map).reset_index()
+
+    # Next, sum flare volumes for each flare ID
+    agg_map["BCM 2024"] = "sum"
+    del agg_map[id_field]
+    assert not np.any(plumes[id_field].isna()), f"Some plumes lack an ID: {id_field}"
+    grouped = grouped_by_loc.groupby(id_field, dropna=False).agg(agg_map).reset_index()
 
     # ensure GeoDataFrame and preserve CRS if geometry present
     if "geometry" in grouped.columns:
@@ -314,17 +322,18 @@ if __name__ == "__main__":
     # print(f"wrote: {combined_IMEO_plumes_VNF_pth}")
     # print(merged_df.head())
 
-    # # Example usage for auto IMEO join
-    # df_imeo_auto_join = aggregate_imeo_by_auto_vnf(
-    #     "/Volumes/metis/Salata-industry-emissions/IMEO/shp/edk_out/auto-join/unep_jn_vnf_global.gpkg"
-    # )
-    # df_imeo_auto_join.to_file(
-    #     "/Volumes/metis/Salata-industry-emissions/IMEO/shp/edk_out/auto-join/unep_jn_vnf_global_agg.gpkg"
-    # )
-
+    # # Example usage for auto IMEO join by country
     df_imeo_auto_join = aggregate_imeo_by_auto_vnf(
-        "/Volumes/metis/Salata-industry-emissions/IMEO/shp/edk_out/auto-join/unep_jn_vnf_region.gpkg"
+        "/Volumes/metis/Salata-industry-emissions/IMEO/shp/edk_out/auto-join/unep_jn_vnf_global.gpkg"
     )
     df_imeo_auto_join.to_file(
-        "/Volumes/metis/Salata-industry-emissions/IMEO/shp/edk_out/auto-join/unep_jn_vnf_region_agg.gpkg"
+        "/Volumes/metis/Salata-industry-emissions/IMEO/shp/edk_out/auto-join/unep_jn_vnf_global_agg.gpkg"
     )
+
+    # # Example usage for auto IMEO join by three region
+    # df_imeo_auto_join = aggregate_imeo_by_auto_vnf(
+    #     "/Volumes/metis/Salata-industry-emissions/IMEO/shp/edk_out/auto-join/unep_jn_vnf_region_3regions.gpkg"
+    # )
+    # df_imeo_auto_join.to_file(
+    #     "/Volumes/metis/Salata-industry-emissions/IMEO/shp/edk_out/auto-join/unep_jn_vnf_3regions_agg.gpkg"
+    # )
