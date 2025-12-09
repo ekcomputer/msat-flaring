@@ -334,6 +334,7 @@ def reproject_multiply(
     ds2: xr.Dataset,
     nc1_bands: list[str],
     fraction_var: str,
+    copy_vars: None,
     resampling: Resampling = Resampling.bilinear,
 ) -> xr.Dataset:
     """
@@ -350,6 +351,8 @@ def reproject_multiply(
         List of variable names in nc1 to multiply by the fraction.
     fraction_var : str
         Variable name in nc2 representing the multiplicative fraction.
+    copy_vars : list of str, optional
+        Variable names from nc2 to copy to the output dataset.
     resampling : rasterio.enums.Resampling, optional
         Resampling method to use when reprojecting the fraction to nc1's grid.
 
@@ -402,7 +405,18 @@ def reproject_multiply(
     
     # Save fraction var
     out_vars[fraction_var] = frac_match
-
+    
+    # Copy additional variables from nc2
+    if copy_vars:
+        for var_name in copy_vars:
+            if var_name not in ds2:
+                raise KeyError(f"Variable '{var_name}' not found in nc2 dataset.")
+            var_da = ds2[var_name].squeeze(drop=True)
+            if hasattr(var_da, "rio") and var_da.rio.crs is not None:
+                var_da = var_da.rio.reproject_match(template, resampling=resampling)
+            var_da = var_da.rename({"y": "lat", "x": "lon"})
+            out_vars[var_name] = var_da
+    
     # Build output dataset on nc1 grid
     out_ds = xr.Dataset(out_vars, coords=template.coords)
     if hasattr(template, "rio") and template.rio.crs is not None:

@@ -74,13 +74,13 @@ outdir_zstats_flares.mkdir(parents=True, exist_ok=True)
 # 2) Multiplpy by dissagregation fraction
 ##############################
 
-# cams = f.load_netcdf_with_crs(cams_path)
-# for wgs84_file in outdir.glob("*_WGS84.nc"):
-#     ong_frac_pth = str(wgs84_file).replace("_WGS84.nc", "_WGS84_ONG.nc")
-#     da = f.load_netcdf_with_crs(wgs84_file)
-#     da_mult = f.reproject_multiply(da, cams, ["flux", "flux_km2"], "ong_frac")
-#     da_mult.to_netcdf(ong_frac_pth)
-# pass
+cams = f.load_netcdf_with_crs(cams_path)
+for wgs84_file in outdir.glob("*_WGS84.nc"):
+    ong_frac_pth = str(wgs84_file).replace("_WGS84.nc", "_WGS84_ONG.nc")
+    da = f.load_netcdf_with_crs(wgs84_file)
+    da_mult = f.reproject_multiply(da, cams, ["flux", "flux_km2"], "ong_frac", ["o_ong_frac"])
+    da_mult.to_netcdf(ong_frac_pth)
+pass
 
 ## Gdal:
 """
@@ -88,6 +88,7 @@ gdalbuildvrt 3regions_flux.vrt NETCDF:"Saudi_ghawar_WGS84.nc":flux NETCDF:"Rub_a
 gdalbuildvrt 3regions_flux_km2.vrt NETCDF:"Saudi_ghawar_WGS84.nc":flux_km2 NETCDF:"Rub_al_khali_WGS84.nc":flux_km2 NETCDF:"Zagros_WGS84.nc":flux_km2
 
 gdalbuildvrt -b 1 3regions_ONG.vrt NETCDF:"Saudi_ghawar_WGS84_ONG.nc":flux NETCDF:"Rub_al_khali_WGS84_ONG.nc":flux NETCDF:"Zagros_WGS84_ONG.nc":flux
+gdalbuildvrt -b 1 3regions_O_ONG_f.vrt NETCDF:"Saudi_ghawar_WGS84_ONG.nc":o_ong_frac NETCDF:"Rub_al_khali_WGS84_ONG.nc":o_ong_frac NETCDF:"Zagros_WGS84_ONG.nc":o_ong_frac
 """
 
 ##############################
@@ -98,29 +99,29 @@ gdalbuildvrt -b 1 3regions_ONG.vrt NETCDF:"Saudi_ghawar_WGS84_ONG.nc":flux NETCD
 ##############################
 # 3) Buffer analysis
 ##############################
-rasters = [
-    "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_flux.vrt",
-    "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_ONG.vrt",
-]
-countries = f.load_countries(use_mask="minimal")
-for raster_pth in rasters:
-    raster = rxr.open_rasterio(raster_pth)
-    zs = zonal_stats(
-        countries,
-        raster_pth,
-        stats=["mean", "sum", "count"],
-        nodata=None,
-        geojson_out=False,
-        raster_out=False,
-    )
-    gdf_out = countries.join(pd.DataFrame(zs).dropna(), how='inner')
+# rasters = [
+#     "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_flux.vrt",
+#     "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_ONG.vrt",
+# ]
+# countries = f.load_countries(use_mask="minimal")
+# for raster_pth in rasters:
+#     raster = rxr.open_rasterio(raster_pth)
+#     zs = zonal_stats(
+#         countries,
+#         raster_pth,
+#         stats=["mean", "sum", "count"],
+#         nodata=None,
+#         geojson_out=False,
+#         raster_out=False,
+#     )
+#     gdf_out = countries.join(pd.DataFrame(zs).dropna(), how="inner")
 
-    # write out to outdir_zstats_country
-    outpath = outdir_zstats_country / (Path(raster_pth).stem + "_by_country.gpkg")
-    gdf_out.to_file(outpath, driver="GPKG")
+#     # write out to outdir_zstats_country
+#     outpath = outdir_zstats_country / (Path(raster_pth).stem + "_by_country.gpkg")
+#     gdf_out.to_file(outpath, driver="GPKG")
 
-    # write out as csv
-    outpath_csv = outdir_zstats_country / (Path(raster_pth).stem + "_by_country.csv")
-    gdf_out.drop(columns="geometry").to_csv(outpath_csv, index=False)
+#     # write out as csv
+#     outpath_csv = outdir_zstats_country / (Path(raster_pth).stem + "_by_country.csv")
+#     gdf_out.drop(columns="geometry").to_csv(outpath_csv, index=False)
 
 pass
