@@ -26,7 +26,7 @@ polygons_path = (
 output_path = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/shp/edk_out/flares_by_country_3regions.gpkg"
 
 # Configuration
-agg_map = {"Detection freq. 2024": "mean", "BCM 2024": "sum"}
+agg_map = {"Detection freq. 2024": "mean", "BCM 2024": "sum", "Avg temp., K": "mean"}
 
 # Load both layers
 points = gpd.read_file(points_path)
