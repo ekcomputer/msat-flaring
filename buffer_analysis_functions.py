@@ -9,6 +9,8 @@ from shapely.geometry import shape
 from shapely.ops import unary_union
 import xarray as xr
 from rasterio.enums import Resampling
+from rasterstats import zonal_stats
+
 
 """ scripted version of my GIS workflow, which provides ability to run over multiple buffer lengths."""
 
@@ -98,32 +100,6 @@ def buffer_in_projection(
     gdf_work = gdf_work.drop(columns="_orig_idx")
 
     return gdf_work
-
-
-# def pixel_area_geographic(da: xr.DataArray):
-#     """
-#     Compute pixel area (m²) for a geographic raster using pyproj.Geod.
-#     da: DataArray with a geographic CRS.
-#     """
-#     geod = Geod(ellps="WGS84")
-
-#     lats = da.y.values
-#     lons = da.x.values
-
-#     # pixel edges
-#     lat_edges = (lats[:-1] + lats[1:]) / 2
-#     lon_edges = (lons[:-1] + lons[1:]) / 2
-
-#     # build 2D grids of edges
-#     lat1, lon1 = np.meshgrid(lat_edges[:-1], lon_edges[:-1], indexing="ij")
-#     lat2, lon2 = np.meshgrid(lat_edges[1:], lon_edges[1:], indexing="ij")
-
-#     # geodesic polygon area for each cell
-#     _, _, area = geod.polygon_area_perimeter(
-#         [lon1, lon2, lon2, lon1, lon1], [lat1, lat1, lat2, lat2, lat1]
-#     )
-
-#     return np.abs(area)
 
 
 def pixel_area_geographic(da):
@@ -262,7 +238,7 @@ def reproject_fluxes(projected_raster, output_cell_size):
 
     # Stack into a 2-band DataArray
     out = xr.Dataset(
-        {"flux": flux_wgs84, "flux_km2": flux_per_km2_wgs84, "area_km2": area_km2_wgs84}
+        {"flux": flux_wgs84.astype(np.float64), "flux_km2": flux_per_km2_wgs84.astype(np.float64), "area_km2": area_km2_wgs84.astype(np.float64)}
     )
     # put dims in order y,x and rename to lat/lon
     # out = out.to_array(dim="band").transpose("band", "y", "x")
@@ -383,7 +359,7 @@ def reproject_multiply(
     if not nc1_bands:
         raise ValueError("nc1_bands must be a non-empty list of variable names.")
     ds2 = ds2.squeeze(drop=True)
-    
+
     # Use the first band in nc1 as the template grid
     template = ds1[nc1_bands[0]]
 
@@ -407,6 +383,7 @@ def reproject_multiply(
     # Reproject fraction to match nc1 grid (extent, resolution, CRS)
     frac_match = frac_da.rio.reproject_match(template, resampling=resampling)
     frac_match = frac_match.rename({"y": "lat", "x": "lon"})
+    
     # Multiply each requested band by the fraction
     out_vars = {}
     for band_name in nc1_bands:
@@ -426,5 +403,41 @@ def reproject_multiply(
 
     # Copy useful global attrs from nc1
     # out_ds.attrs.update(ds1.attrs)
-    
+
     return out_ds
+
+
+def load_countries(
+    pth="/Volumes/thebe/Other/GIS_data/Natural_Earth/packages/Natural_Earth_quick_start/10m_cultural/ne_10m_admin_0_countries.shp",
+    mask_pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_55_92_53_selected_v2/James/edk_out/_geoprocessing/kuwait_landfill_mask.gpkg.shp",
+    use_mask=None
+    ):
+    """
+    Load countries GeoDataFrame and optionally subtract a masked region.
+    
+    Parameters
+    ----------
+    pth : str
+    Path to countries shapefile.
+    mask_pth : str
+    Path to mask GeoPackage/shapefile.
+    use_mask : str, optional
+    If provided, filters mask by `domain == use_mask` and subtracts from countries.
+    
+    Returns
+    -------
+    GeoDataFrame
+    Countries geometry, optionally masked.
+    """
+    gdf = gpd.read_file(pth, columns=["NAME"], engine="pyogrio")
+    
+    if use_mask is not None:
+        mask_gdf = gpd.read_file(mask_pth)
+        mask_filtered = mask_gdf[mask_gdf["domain"] == use_mask]
+    
+        if not mask_filtered.empty:
+            mask_geom = unary_union(mask_filtered.geometry)
+            gdf["geometry"] = gdf.geometry.difference(mask_geom)
+    
+    return gdf
+    
