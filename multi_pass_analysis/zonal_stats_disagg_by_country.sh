@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+
+## Use for zonal stats on each sector of emissions
 set -euo pipefail
 
 RASTER_DIR="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_55_92_53_selected_v2/James"

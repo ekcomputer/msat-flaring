@@ -1,0 +1,349 @@
+import geopandas as gpd
+import numpy as np
+import pandas as pd
+import rioxarray as rxr
+from rasterstats import zonal_stats
+from pyproj import Geod
+from rasterio.features import shapes
+from shapely.geometry import shape
+from shapely.ops import unary_union
+import xarray as xr
+from rasterio.enums import Resampling
+
+""" scripted version of my GIS workflow, which provides ability to run over multiple buffer lengths."""
+
+equidistant_proj = "+proj=aeqd +lon_0=51.328125 +lat_0=26.7481019 +datum=WGS84 +units=m +no_defs"
+equal_area_proj = "+proj=laea +lon_0=51.328125 +lat_0=26.7481019 +datum=WGS84 +units=m +no_defs"
+
+import geopandas as gpd
+from shapely.ops import unary_union
+
+
+def buffer_in_projection(
+    gdf: gpd.GeoDataFrame,
+    equidistant_proj: str,
+    distance: float,
+    mask: gpd.GeoDataFrame | gpd.GeoSeries | None = None,
+    dissolve: bool = False,
+    **buffer_kwargs,
+) -> gpd.GeoDataFrame:
+    """
+    Buffer geometries in an equidistant projection, optionally subtract a mask,
+    then reproject back to the original CRS.
+
+    Parameters
+    ----------
+    gdf : GeoDataFrame
+        Input geometries.
+    equidistant_proj : str
+        Projection string (e.g. EPSG:xxxx, PROJ string) to use for buffering.
+    distance : float
+        Buffer distance in units of the equidistant projection.
+    mask : GeoDataFrame or GeoSeries, optional
+        Geometries to subtract from the buffered geometries.
+    dissolve : bool, default False
+        If True, dissolve all resulting geometries into a single feature.
+    **buffer_kwargs :
+        Additional keyword arguments passed to GeoSeries.buffer.
+
+    Returns
+    -------
+    GeoDataFrame
+        Buffered (and optionally masked/dissolved) geometries in the original CRS.
+    """
+    if gdf.crs is None:
+        raise ValueError("Input GeoDataFrame must have a CRS defined.")
+
+    orig_crs = gdf.crs
+
+    # Work on a copy and remember original index so we can restore it
+    gdf_work = gdf.copy()
+    gdf_work["_orig_idx"] = gdf_work.index
+
+    # Reproject to the equidistant projection for buffering
+    gdf_work = gdf_work.to_crs(equidistant_proj)
+
+    # Buffer in projected CRS
+    gdf_work["geometry"] = gdf_work.geometry.buffer(distance, **buffer_kwargs)
+
+    # Optional masking (subtract mask from buffers)
+    if mask is not None:
+        if isinstance(mask, (gpd.GeoDataFrame, gpd.GeoSeries)):
+            if getattr(mask, "crs", None) is not None:
+                mask_proj = mask.to_crs(equidistant_proj)
+            else:
+                # Assume same CRS as the buffered geometries
+                mask_proj = gpd.GeoSeries(mask, crs=gdf_work.crs)
+        else:
+            raise TypeError("mask must be a GeoDataFrame, GeoSeries, or None.")
+
+        # Union mask geometries and subtract in one go to avoid increasing feature count
+        mask_union = unary_union(mask_proj.geometry)
+        gdf_work["geometry"] = gdf_work.geometry.difference(mask_union)
+
+    # Dissolve all overlapping features if requested
+    if dissolve:
+        # Dissolve in projected CRS, then reproject back
+        gdf_diss = gdf_work.dissolve()  # single feature; attributes aggregated
+        gdf_diss = gdf_diss.to_crs(orig_crs)
+        # Drop helper index column if it survived aggregation
+        if "_orig_idx" in gdf_diss.columns:
+            gdf_diss = gdf_diss.drop(columns="_orig_idx")
+        return gdf_diss
+
+    # Restore original index, drop helper column, and go back to original CRS
+    gdf_work = gdf_work.set_index("_orig_idx")
+    gdf_work.index.name = gdf.index.name
+    gdf_work = gdf_work.to_crs(orig_crs)
+    gdf_work = gdf_work.drop(columns="_orig_idx")
+
+    return gdf_work
+
+
+# def pixel_area_geographic(da: xr.DataArray):
+#     """
+#     Compute pixel area (m²) for a geographic raster using pyproj.Geod.
+#     da: DataArray with a geographic CRS.
+#     """
+#     geod = Geod(ellps="WGS84")
+
+#     lats = da.y.values
+#     lons = da.x.values
+
+#     # pixel edges
+#     lat_edges = (lats[:-1] + lats[1:]) / 2
+#     lon_edges = (lons[:-1] + lons[1:]) / 2
+
+#     # build 2D grids of edges
+#     lat1, lon1 = np.meshgrid(lat_edges[:-1], lon_edges[:-1], indexing="ij")
+#     lat2, lon2 = np.meshgrid(lat_edges[1:], lon_edges[1:], indexing="ij")
+
+#     # geodesic polygon area for each cell
+#     _, _, area = geod.polygon_area_perimeter(
+#         [lon1, lon2, lon2, lon1, lon1], [lat1, lat1, lat2, lat2, lat1]
+#     )
+
+#     return np.abs(area)
+
+
+def pixel_area_geographic(da):
+    """
+    Compute pixel area (m²) for a WGS84 geographic raster (2D y,x).
+
+    Returns a DataArray with the same (y, x) shape giving per-pixel area.
+    """
+
+    if not hasattr(da, "rio"):
+        raise TypeError("da must be a rioxarray-enabled DataArray.")
+    if da.rio.crs is None or not da.rio.crs.is_geographic:
+        raise ValueError("da must have a geographic CRS (e.g. EPSG:4326).")
+    if not {"y", "x"}.issubset(set(da.dims)):
+        raise ValueError("da must have 'y' and 'x' dimensions.")
+
+    geod = Geod(ellps="WGS84")
+
+    lats = da["y"].values
+    lons = da["x"].values
+    ny, nx = len(lats), len(lons)
+
+    if ny < 2 or nx < 2:
+        raise ValueError("Need at least 2x2 pixels to compute areas.")
+
+    # Build pixel edge arrays assuming approximately regular spacing
+    lat_edges = np.empty(ny + 1, dtype=float)
+    lon_edges = np.empty(nx + 1, dtype=float)
+
+    lat_edges[1:-1] = 0.5 * (lats[:-1] + lats[1:])
+    lon_edges[1:-1] = 0.5 * (lons[:-1] + lons[1:])
+
+    lat_edges[0] = lats[0] - 0.5 * (lats[1] - lats[0])
+    lat_edges[-1] = lats[-1] + 0.5 * (lats[-1] - lats[-2])
+
+    lon_edges[0] = lons[0] - 0.5 * (lons[1] - lons[0])
+    lon_edges[-1] = lons[-1] + 0.5 * (lons[-1] - lons[-2])
+
+    # Compute area per pixel by looping over cells
+    areas = np.zeros((ny, nx), dtype="float64")
+
+    for j in range(ny):
+        lat_s = lat_edges[j]
+        lat_n = lat_edges[j + 1]
+        for i in range(nx):
+            lon_w = lon_edges[i]
+            lon_e = lon_edges[i + 1]
+
+            poly_lons = [lon_w, lon_e, lon_e, lon_w, lon_w]
+            poly_lats = [lat_s, lat_s, lat_n, lat_n, lat_s]
+
+            area, _ = geod.polygon_area_perimeter(poly_lons, poly_lats)
+            areas[j, i] = abs(area)  # m², always positive
+
+    area_da = xr.DataArray(
+        areas,
+        coords={"y": da["y"], "x": da["x"]},
+        dims=("y", "x"),
+        name="pixel_area_m2",
+        attrs={"units": "m2"},
+    )
+    area_da.rio.write_crs(da.rio.crs, inplace=True)
+
+    return area_da
+
+
+def reproject_fluxes(projected_raster, output_cell_size):
+    """
+    Convert a flux raster defined on a projected CRS to WGS84, keeping
+    both total flux per pixel and flux per km².
+
+    Steps:
+      1) In projected CRS: divide by pixel area -> flux_per_km2
+      2) Reproject flux_per_km2 to WGS84 at requested resolution
+      3) In WGS84: multiply by geographic pixel area -> flux (sum per pixel)
+      4) Return DataArray with band 1: flux, band 2: flux_per_km2
+
+    Parameters
+    ----------
+    projected_raster : xarray.DataArray
+        Single-band raster in a projected (non-geographic) CRS with rioxarray
+        spatial metadata.
+    output_cell_size : float or (float, float)
+        Target cell size in degrees for WGS84 (e.g., 0.05 or (0.05, 0.05)).
+
+    Returns
+    -------
+    xarray.DataArray
+        DataArray with dims (band, y, x), CRS=WGS84.
+        band=1: flux (sum per pixel in WGS84)
+        band=2: flux_per_km2 (rate per km² in WGS84)
+    """
+    da = projected_raster.squeeze("band", drop=True)
+
+    if not hasattr(da, "rio"):
+        raise TypeError("projected_raster must be a rioxarray-enabled DataArray.")
+    if da.rio.crs is None:
+        raise ValueError("projected_raster must have a CRS defined.")
+    if da.rio.crs.is_geographic:
+        raise ValueError("projected_raster must be in a projected (non-geographic) CRS.")
+
+    # Compute pixel area in the projected CRS (assumed in meters)
+    res_x, res_y = da.rio.resolution()  # can be negative; area uses absolute value
+    pixel_area_m2 = abs(res_x * res_y)
+    pixel_area_km2 = pixel_area_m2 / 1e6
+
+    # Convert sum per pixel -> rate per km² in projected CRS
+    flux_sum_proj = da
+    flux_per_km2_proj = flux_sum_proj / pixel_area_km2
+
+    # Coerce output_cell_size to tuple for rioxarray
+    if isinstance(output_cell_size, (int, float)):
+        resolution = (float(output_cell_size), float(output_cell_size))
+    else:
+        resolution = output_cell_size
+
+    # Reproject flux_per_km2 to WGS84 (density -> bilinear is appropriate)
+    flux_per_km2_wgs84 = flux_per_km2_proj.rio.reproject(
+        "EPSG:4326",
+        resolution=resolution,
+        resampling=Resampling.bilinear,
+    )
+    flux_per_km2_wgs84 = flux_per_km2_wgs84.where(flux_per_km2_wgs84 < 1e38)
+
+    # Compute geographic pixel area (m²) on the WGS84 grid, then convert to km²
+    # Assumes you have defined pixel_area_geographic(da) -> DataArray of m²
+    area_m2_wgs84 = pixel_area_geographic(flux_per_km2_wgs84)
+    area_km2_wgs84 = area_m2_wgs84 / 1e6
+
+    # Convert rate per km² back to sum per pixel in WGS84
+    flux_wgs84 = flux_per_km2_wgs84 * area_km2_wgs84
+
+    # Name the outputs
+    flux_wgs84.name = "flux"
+    flux_per_km2_wgs84.name = "flux_km2"
+
+    # Stack into a 2-band DataArray
+    out = xr.Dataset(
+        {"flux": flux_wgs84, "flux_km2": flux_per_km2_wgs84, "area_km2": area_km2_wgs84}
+    )
+    # put dims in order y,x and rename to lat/lon
+    # out = out.to_array(dim="band").transpose("band", "y", "x")
+    out = out.rename({"y": "lat", "x": "lon"})
+
+    # Ensure CRS is set to WGS84
+    out = out.rio.write_crs("EPSG:4326", inplace=False)
+
+    return out
+
+
+def load_netcdf_with_crs(filepath: str, crs: str = "EPSG:4326") -> xr.Dataset:
+    """
+    Load a NetCDF file using rioxarray and assign a CRS.
+
+    Parameters
+    ----------
+    filepath : str
+        Path to the NetCDF file.
+    crs : str, default "EPSG:4326"
+        Coordinate reference system to assign (e.g., "EPSG:4326", PROJ string).
+
+    Returns
+    -------
+    xarray.Dataset
+        Loaded dataset with CRS metadata.
+    """
+    ds = xr.load_dataset(filepath)
+    # ds = ds.squeeze("band", drop=True)
+    ds = ds.rio.write_crs(crs, inplace=False)
+    return ds
+
+
+def valid_data_outline(da) -> gpd.GeoDataFrame:
+    """
+    Determine the valid data region of a rioxarray DataArray.
+
+    Returns a GeoDataFrame with a single Polygon/MultiPolygon geometry
+    representing the outline of all pixels that contain valid data
+    (non-NaN, non-masked).
+
+    Parameters
+    ----------
+    da : xarray.DataArray
+        Input raster, 2D or with a 'band' dimension, with rioxarray
+        spatial metadata (transform, CRS).
+
+    Returns
+    -------
+    geopandas.GeoDataFrame
+        Single-row GeoDataFrame with the unioned valid-data region.
+        If no valid data, returns an empty GeoDataFrame with the same CRS.
+    """
+    if not hasattr(da, "rio"):
+        raise TypeError("Input must be a rioxarray-enabled DataArray.")
+    if da.rio.crs is None:
+        raise ValueError("DataArray must have a CRS defined.")
+
+    # Build a boolean mask of valid data
+    data = da.data
+    if "band" in da.dims:
+        # valid if any band at that pixel is non-NaN
+        band_axis = da.get_axis_num("band")
+        valid_mask = np.any(~np.isnan(data), axis=band_axis)
+    else:
+        valid_mask = ~np.isnan(data)
+
+    # Convert to uint8 for rasterio.features.shapes
+    valid_uint8 = valid_mask.astype("uint8")
+
+    transform = da.rio.transform()
+
+    geoms = []
+    for geom, val in shapes(valid_uint8, mask=valid_mask, transform=transform):
+        if val != 1:
+            continue
+        geoms.append(shape(geom))
+
+    if not geoms:
+        return gpd.GeoDataFrame(geometry=[], crs=da.rio.crs)
+
+    outline = unary_union(geoms)
+
+    return gpd.GeoDataFrame({"geometry": [outline]}, crs=da.rio.crs)
