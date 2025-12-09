@@ -97,7 +97,7 @@ def buffer_in_projection(
     gdf_work = gdf_work.set_index("_orig_idx")
     gdf_work.index.name = gdf.index.name
     gdf_work = gdf_work.to_crs(orig_crs)
-    gdf_work = gdf_work.drop(columns="_orig_idx")
+    # gdf_work = gdf_work.drop(columns="_orig_idx")
 
     return gdf_work
 
@@ -402,10 +402,10 @@ def reproject_multiply(
         da1_squeezed = da1.squeeze(drop=True)
         out_vars[band_name] = da1_squeezed * frac_match
         # out_vars[band_name].attrs.update(da1.attrs)
-    
+
     # Save fraction var
     out_vars[fraction_var] = frac_match
-    
+
     # Copy additional variables from nc2
     if copy_vars:
         for var_name in copy_vars:
@@ -416,7 +416,7 @@ def reproject_multiply(
                 var_da = var_da.rio.reproject_match(template, resampling=resampling)
             var_da = var_da.rename({"y": "lat", "x": "lon"})
             out_vars[var_name] = var_da
-    
+
     # Build output dataset on nc1 grid
     out_ds = xr.Dataset(out_vars, coords=template.coords)
     if hasattr(template, "rio") and template.rio.crs is not None:
@@ -432,6 +432,7 @@ def load_countries(
     pth="/Volumes/thebe/Other/GIS_data/Natural_Earth/packages/Natural_Earth_quick_start/10m_cultural/ne_10m_admin_0_countries.shp",
     mask_pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_55_92_53_selected_v2/James/edk_out/_geoprocessing/kuwait_landfill_mask.gpkg.shp",
     use_mask=None,
+    bbox=None,
 ):
     """
     Load countries GeoDataFrame and optionally subtract a masked region.
@@ -450,7 +451,7 @@ def load_countries(
     GeoDataFrame
     Countries geometry, optionally masked.
     """
-    gdf = gpd.read_file(pth, columns=["NAME"], engine="pyogrio")
+    gdf = gpd.read_file(pth, columns=["NAME"], engine="pyogrio", bbox=bbox)
 
     if use_mask is not None:
         mask_gdf = gpd.read_file(mask_pth)
@@ -461,3 +462,11 @@ def load_countries(
             gdf["geometry"] = gdf.geometry.difference(mask_geom)
 
     return gdf
+
+
+def load_viirs(
+    pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/shp/VIIRS_Global_flaring_d.7_slope_0.029353_2024_v20240730_web_IDmatch.gpkg",
+    bbox=[40, 17, 66, 34],
+):
+    gdf = gpd.read_file(pth, bbox=bbox)
+    return gdf  # 17.81311080, 40.13400343 to 34.04314040, 65.95085873

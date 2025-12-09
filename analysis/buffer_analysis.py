@@ -6,6 +6,7 @@ from rasterstats import zonal_stats
 import geopandas as gpd
 import pandas as pd
 import numpy as np
+from matplotlib import pyplot as plt
 
 parent = str(Path.cwd().parent)
 sys.path.insert(0, str(Path.cwd()))
@@ -34,7 +35,7 @@ cams_path = Path(
     "/Volumes/metis/Datasets/CAMS/James_williams/edk_out/CAMS-GLOB-ANT_Glb_0.1x0.1_anthro_ch4_v6.2_yearly_2024_rates_only.nc"
 )
 
-buffers = [1, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 24, 28, 32]
+buffers = [1, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 24, 28, 32]  # km
 
 
 ## Derived
@@ -74,13 +75,13 @@ outdir_zstats_flares.mkdir(parents=True, exist_ok=True)
 # 2) Multiplpy by dissagregation fraction
 ##############################
 
-cams = f.load_netcdf_with_crs(cams_path)
-for wgs84_file in outdir.glob("*_WGS84.nc"):
-    ong_frac_pth = str(wgs84_file).replace("_WGS84.nc", "_WGS84_ONG.nc")
-    da = f.load_netcdf_with_crs(wgs84_file)
-    da_mult = f.reproject_multiply(da, cams, ["flux", "flux_km2"], "ong_frac", ["o_ong_frac"])
-    da_mult.to_netcdf(ong_frac_pth)
-pass
+# cams = f.load_netcdf_with_crs(cams_path)
+# for wgs84_file in outdir.glob("*_WGS84.nc"):
+#     ong_frac_pth = str(wgs84_file).replace("_WGS84.nc", "_WGS84_ONG.nc")
+#     da = f.load_netcdf_with_crs(wgs84_file)
+#     da_mult = f.reproject_multiply(da, cams, ["flux", "flux_km2"], "ong_frac", ["o_ong_frac"])
+#     da_mult.to_netcdf(ong_frac_pth)
+# pass
 
 ## Gdal:
 """
@@ -92,19 +93,15 @@ gdalbuildvrt -b 1 3regions_O_ONG_f.vrt NETCDF:"Saudi_ghawar_WGS84_ONG.nc":o_ong_
 """
 
 ##############################
-# 3) Prep outlines
+# 3) Zonal stats: countries
 ##############################
-
-
-##############################
-# 3) Buffer analysis
-##############################
-# rasters = [
-#     "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_flux.vrt",
-#     "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_ONG.vrt",
-# ]
-# countries = f.load_countries(use_mask="minimal")
-# for raster_pth in rasters:
+rasters = {
+    "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_flux.vrt": "sum",
+    "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_ONG.vrt": "sum",
+    "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_O_ONG_f.vrt": "mean",
+}
+countries = f.load_countries(use_mask="minimal")
+# for raster_pth in rasters.keys():
 #     raster = rxr.open_rasterio(raster_pth)
 #     zs = zonal_stats(
 #         countries,
@@ -123,5 +120,84 @@ gdalbuildvrt -b 1 3regions_O_ONG_f.vrt NETCDF:"Saudi_ghawar_WGS84_ONG.nc":o_ong_
 #     # write out as csv
 #     outpath_csv = outdir_zstats_country / (Path(raster_pth).stem + "_by_country.csv")
 #     gdf_out.drop(columns="geometry").to_csv(outpath_csv, index=False)
+
+# pass
+
+# ## Now load each output csv and merge on NAME to make a summary. keep the stat indicated
+# in `rasters` and replace with stem of file.
+
+# summary = None
+# for raster_pth, stat in rasters.items():
+#     outpath_csv = outdir_zstats_country / (Path(raster_pth).stem + "_by_country.csv")
+#     df = pd.read_csv(outpath_csv)
+#     df = df[["NAME", stat]].rename(columns={stat: Path(raster_pth).stem.replace("3regions_", "")})
+
+#     if summary is None:
+#         summary = df
+#     else:
+#         summary = summary.merge(df, on="NAME", how="outer")
+
+# # Compute ONG fraction as 3regions_ONG / 3regions_flux
+# summary["ONG_fraction"] = (summary["3regions_ONG"] / summary["3regions_flux"]).replace(
+#     [np.inf, -np.inf], np.nan
+# )
+# summary[["3regions_flux", "3regions_ONG"]] /= 1000
+
+# # Write out
+
+# summary.to_csv(outdir_zstats_country / "3regions_summary.csv")
+
+##############################
+# 4) Prep outlines
+##############################
+# raster = rxr.open_rasterio(
+#     "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_flux.vrt"
+# )
+# gdf = f.valid_data_outline(raster)
+# pass
+# gdf.to_file(outdir / "3regions_outline.gpkg")
+
+##############################
+# 5) Buffer analysis: by flare
+##############################
+countries = f.load_countries(use_mask="minimal", bbox=(40, 17, 66, 34))
+viirs = f.load_viirs()
+mask = gpd.read_file(
+    "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_55_92_53_selected_v2/James/edk_out/_geoprocessing/kuwait_landfill_mask.gpkg.shp"
+)
+raster_pth = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_flux.vrt"
+agg_map = {"Detection freq. 2024": "mean", "BCM 2024": "sum", "Avg temp., K": "mean", "sum": "sum"}
+
+for buffer in buffers:
+    gdf_buff = f.buffer_in_projection(
+        viirs,
+        f.equidistant_proj,
+        buffer * 1000,
+        None,  # mask,
+        dissolve=False,
+    )
+    countriesXbuffers = gpd.overlay(
+        countries.explode(ignore_index=True, index_parts=False), gdf_buff, how="intersection"
+    )
+
+    zs = zonal_stats(
+        countriesXbuffers,
+        raster_pth,
+        stats=["mean", "sum", "count"],
+        nodata=None,
+        geojson_out=False,
+        raster_out=False,
+    )
+    merged = countriesXbuffers.join(pd.DataFrame(zs).dropna(), how="inner")
+    summary = merged.groupby("NAME", as_index=False).agg(agg_map)
+    output_col_names = {}
+    rename_dict = {}
+    for field, method in agg_map.items():
+        col_name = f"{field.replace(' ', '_')}_{method}"
+        output_col_names[field] = col_name
+        rename_dict[field] = col_name
+    rename_dict.update({"sum_sum": "flux_sum"})
+    summary = summary.rename(columns=rename_dict)
+    summary["buffer"] = buffer
 
 pass
