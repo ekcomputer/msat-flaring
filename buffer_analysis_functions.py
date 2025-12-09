@@ -347,3 +347,84 @@ def valid_data_outline(da) -> gpd.GeoDataFrame:
     outline = unary_union(geoms)
 
     return gpd.GeoDataFrame({"geometry": [outline]}, crs=da.rio.crs)
+
+
+def reproject_multiply(
+    ds1: xr.Dataset,
+    ds2: xr.Dataset,
+    nc1_bands: list[str],
+    fraction_var: str,
+    resampling: Resampling = Resampling.bilinear,
+) -> xr.Dataset:
+    """
+    Load nc1 and nc2, reproject nc2[fraction_var] to the grid/extent of nc1,
+    multiply each band in `nc1_bands` by the fraction, and return the result.
+
+    Parameters
+    ----------
+    nc1_path : str
+        Path to NetCDF file containing the flux bands to be scaled.
+    nc2_path : str
+        Path to NetCDF file containing the fraction variable.
+    nc1_bands : list of str
+        List of variable names in nc1 to multiply by the fraction.
+    fraction_var : str
+        Variable name in nc2 representing the multiplicative fraction.
+    resampling : rasterio.enums.Resampling, optional
+        Resampling method to use when reprojecting the fraction to nc1's grid.
+
+    Returns
+    -------
+    xr.Dataset
+        Dataset containing the multiplied bands (same variable names as in
+        `nc1_bands`), on nc1's grid and CRS.
+    """
+
+    if not nc1_bands:
+        raise ValueError("nc1_bands must be a non-empty list of variable names.")
+    ds2 = ds2.squeeze(drop=True)
+    
+    # Use the first band in nc1 as the template grid
+    template = ds1[nc1_bands[0]]
+
+    if not hasattr(template, "rio") or template.rio.crs is None:
+        raise ValueError("Template variable in nc1 must have a valid CRS via rioxarray.")
+
+    # Fraction DataArray from nc2
+    frac_da = ds2[fraction_var]
+
+    if not hasattr(frac_da, "rio"):
+        # ensure CRS exists; user may need to write it before calling
+        raise ValueError("fraction_var in nc2 must be rioxarray-enabled with a valid CRS.")
+
+    if frac_da.rio.crs is None:
+        # try to inherit global CRS if present
+        if hasattr(ds2, "rio") and ds2.rio.crs is not None:
+            frac_da = frac_da.rio.write_crs(ds2.rio.crs, inplace=False)
+        else:
+            raise ValueError("fraction_var has no CRS; write a CRS before reprojecting.")
+
+    # Reproject fraction to match nc1 grid (extent, resolution, CRS)
+    frac_match = frac_da.rio.reproject_match(template, resampling=resampling)
+    frac_match = frac_match.rename({"y": "lat", "x": "lon"})
+    # Multiply each requested band by the fraction
+    out_vars = {}
+    for band_name in nc1_bands:
+        if band_name not in ds1:
+            raise KeyError(f"Band '{band_name}' not found in nc1 dataset.")
+
+        da1 = ds1[band_name]
+
+        da1_squeezed = da1.squeeze(drop=True)
+        out_vars[band_name] = da1_squeezed * frac_match
+        # out_vars[band_name].attrs.update(da1.attrs)
+
+    # Build output dataset on nc1 grid
+    out_ds = xr.Dataset(out_vars, coords=template.coords)
+    if hasattr(template, "rio") and template.rio.crs is not None:
+        out_ds = out_ds.rio.write_crs(template.rio.crs, inplace=False)
+
+    # Copy useful global attrs from nc1
+    # out_ds.attrs.update(ds1.attrs)
+    
+    return out_ds
