@@ -238,7 +238,11 @@ def reproject_fluxes(projected_raster, output_cell_size):
 
     # Stack into a 2-band DataArray
     out = xr.Dataset(
-        {"flux": flux_wgs84.astype(np.float64), "flux_km2": flux_per_km2_wgs84.astype(np.float64), "area_km2": area_km2_wgs84.astype(np.float64)}
+        {
+            "flux": flux_wgs84.astype(np.float64),
+            "flux_km2": flux_per_km2_wgs84.astype(np.float64),
+            "area_km2": area_km2_wgs84.astype(np.float64),
+        }
     )
     # put dims in order y,x and rename to lat/lon
     # out = out.to_array(dim="band").transpose("band", "y", "x")
@@ -383,7 +387,7 @@ def reproject_multiply(
     # Reproject fraction to match nc1 grid (extent, resolution, CRS)
     frac_match = frac_da.rio.reproject_match(template, resampling=resampling)
     frac_match = frac_match.rename({"y": "lat", "x": "lon"})
-    
+
     # Multiply each requested band by the fraction
     out_vars = {}
     for band_name in nc1_bands:
@@ -395,6 +399,9 @@ def reproject_multiply(
         da1_squeezed = da1.squeeze(drop=True)
         out_vars[band_name] = da1_squeezed * frac_match
         # out_vars[band_name].attrs.update(da1.attrs)
+    
+    # Save fraction var
+    out_vars[fraction_var] = frac_match
 
     # Build output dataset on nc1 grid
     out_ds = xr.Dataset(out_vars, coords=template.coords)
@@ -410,11 +417,11 @@ def reproject_multiply(
 def load_countries(
     pth="/Volumes/thebe/Other/GIS_data/Natural_Earth/packages/Natural_Earth_quick_start/10m_cultural/ne_10m_admin_0_countries.shp",
     mask_pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_55_92_53_selected_v2/James/edk_out/_geoprocessing/kuwait_landfill_mask.gpkg.shp",
-    use_mask=None
-    ):
+    use_mask=None,
+):
     """
     Load countries GeoDataFrame and optionally subtract a masked region.
-    
+
     Parameters
     ----------
     pth : str
@@ -423,21 +430,20 @@ def load_countries(
     Path to mask GeoPackage/shapefile.
     use_mask : str, optional
     If provided, filters mask by `domain == use_mask` and subtracts from countries.
-    
+
     Returns
     -------
     GeoDataFrame
     Countries geometry, optionally masked.
     """
     gdf = gpd.read_file(pth, columns=["NAME"], engine="pyogrio")
-    
+
     if use_mask is not None:
         mask_gdf = gpd.read_file(mask_pth)
         mask_filtered = mask_gdf[mask_gdf["domain"] == use_mask]
-    
+
         if not mask_filtered.empty:
             mask_geom = unary_union(mask_filtered.geometry)
             gdf["geometry"] = gdf.geometry.difference(mask_geom)
-    
+
     return gdf
-    
