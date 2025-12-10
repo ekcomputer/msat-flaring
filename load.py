@@ -1,4 +1,5 @@
 import pandas as pd
+from units import kg_hr2mt_yr, bcm2mt, kbd2ej
 
 
 def load_flares_by_country(
@@ -10,3 +11,64 @@ def load_flares_by_country(
         .dropna(subset="Avg_temp.,_K_mean")
         .drop(columns="Unnamed: 0")
     )
+
+
+def load_iea_emissions(
+    pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Datasets/IEA/IEA_global_methane_tracker/edk_out/IEA Methane Emissions 2024.xlsx",
+):
+    df = pd.read_excel(pth)
+    onshore_og_vf = (
+        df[
+            df["segment"].isin(["Gas pipelines and LNG facilities", "Onshore gas", "Onshore oil"])
+            & df["reason"].isin(["Vented", "Flared"])
+        ]
+        .groupby("country")["emissions (kt)"]
+        .sum()
+    )
+    onshore_og_vf.name = "IEA_onsh_vent_flare"
+
+    onshore_og_f = (
+        df[
+            df["segment"].isin(["Gas pipelines and LNG facilities", "Onshore gas", "Onshore oil"])
+            & df["reason"].isin(["Flared"])
+        ]
+        .groupby("country")["emissions (kt)"]
+        .sum()
+    )
+    onshore_og_f.name = "IEA_onsh_flare"
+
+    og_f = (
+        df[
+            df["segment"].isin(
+                [
+                    "Gas pipelines and LNG facilities",
+                    "Onshore gas",
+                    "Onshore oil",
+                    "Offshore gas",
+                    "Offshore oil",
+                ]
+            )
+            & df["reason"].isin(["Flared"])
+        ]
+        .groupby("country")["emissions (kt)"]
+        .sum()
+    )
+    og_f.name = "IEA_flare"
+    return pd.DataFrame(
+        {
+            "IEA_onsh_vent_flare": onshore_og_vf / 1e3,
+            "IEA_onsh_flare": onshore_og_f / 1e3,
+            "IEA_flare": og_f / 1e3,
+        }
+    )  # in Mt / yr
+
+
+def load_energy_institute(
+    pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Datasets/Energy-institute/Panel_format.xlsx",
+):
+    df = pd.read_excel(
+        pth, usecols=["Country", "Year", "gasprod_bcm", "gasprod_ej", "oilprod_kbd"]
+    ).query("Year == 2024")
+    df["oilprod_ej_est"] = kbd2ej(df.oilprod_kbd)
+    df["g_og_ratio"] = df.gasprod_ej / (df.gasprod_ej + df.oilprod_ej_est)
+    return df
