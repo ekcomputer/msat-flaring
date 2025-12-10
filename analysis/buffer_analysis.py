@@ -11,6 +11,7 @@ from matplotlib import pyplot as plt
 parent = str(Path.cwd().parent)
 sys.path.insert(0, str(Path.cwd()))
 import buffer_analysis_functions as f
+from kludge_ong import kludge_ong
 
 """Compute zonal stats on MSAT emissions based on countries and buffers around flares"""
 
@@ -83,6 +84,9 @@ if __name__ == "__main__":
     #     da_mult.to_netcdf(ong_frac_pth)
     # pass
 
+    # # TEMP
+    # kludge_ong()
+
     ## Gdal:
     """
     gdalbuildvrt 3regions_flux.vrt NETCDF:"Saudi_ghawar_WGS84.nc":flux NETCDF:"Rub_al_khali_WGS84.nc":flux NETCDF:"Zagros_WGS84.nc":flux
@@ -95,57 +99,57 @@ if __name__ == "__main__":
     ##############################
     # 3) Zonal stats: countries
     ##############################
-    # rasters = {
-    #     "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_flux.vrt": "sum",
-    #     "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_ONG.vrt": "sum",
-    #     "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_O_ONG_f.vrt": "mean",
-    # }
-    # countries = f.load_countries(use_mask="minimal")
-    # for raster_pth in rasters.keys():
-    #     raster = rxr.open_rasterio(raster_pth)
-    #     zs = zonal_stats(
-    #         countries,
-    #         raster_pth,
-    #         stats=["mean", "sum", "count"],
-    #         nodata=None,
-    #         geojson_out=False,
-    #         raster_out=False,
-    #     )
-    #     gdf_out = countries.join(pd.DataFrame(zs).dropna(), how="inner")
+    rasters = {
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_flux.vrt": "sum",
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_ONG.vrt": "sum",
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_O_ONG_f.vrt": "mean",
+    }
+    countries = f.load_countries(use_mask="minimal")
+    for raster_pth in rasters.keys():
+        raster = rxr.open_rasterio(raster_pth)
+        zs = zonal_stats(
+            countries,
+            raster_pth,
+            stats=["mean", "sum", "count"],
+            nodata=None,
+            geojson_out=False,
+            raster_out=False,
+        )
+        gdf_out = countries.join(pd.DataFrame(zs).dropna(), how="inner")
 
-    #     # write out to outdir_zstats_country
-    #     outpath = outdir_zstats_country / (Path(raster_pth).stem + "_by_country.gpkg")
-    #     gdf_out.to_file(outpath, driver="GPKG")
+        # write out to outdir_zstats_country
+        outpath = outdir_zstats_country / (Path(raster_pth).stem + "_by_country.gpkg")
+        gdf_out.to_file(outpath, driver="GPKG")
 
-    #     # write out as csv
-    #     outpath_csv = outdir_zstats_country / (Path(raster_pth).stem + "_by_country.csv")
-    #     gdf_out.drop(columns="geometry").to_csv(outpath_csv, index=False)
+        # write out as csv
+        outpath_csv = outdir_zstats_country / (Path(raster_pth).stem + "_by_country.csv")
+        gdf_out.drop(columns="geometry").to_csv(outpath_csv, index=False)
 
-    # pass
+    pass
 
-    # ## Now load each output csv and merge on NAME to make a summary. keep the stat indicated
+    ## Now load each output csv and merge on NAME to make a summary. keep the stat indicated
     # in `rasters` and replace with stem of file.
 
-    # summary = None
-    # for raster_pth, stat in rasters.items():
-    #     outpath_csv = outdir_zstats_country / (Path(raster_pth).stem + "_by_country.csv")
-    #     df = pd.read_csv(outpath_csv)
-    #     df = df[["NAME", stat]].rename(columns={stat: Path(raster_pth).stem.replace("3regions_", "")})
+    summary = None
+    for raster_pth, stat in rasters.items():
+        outpath_csv = outdir_zstats_country / (Path(raster_pth).stem + "_by_country.csv")
+        df = pd.read_csv(outpath_csv)
+        df = df[["NAME", stat]].rename(columns={stat: Path(raster_pth).stem.replace("3regions_", "")})
 
-    #     if summary is None:
-    #         summary = df
-    #     else:
-    #         summary = summary.merge(df, on="NAME", how="outer")
+        if summary is None:
+            summary = df
+        else:
+            summary = summary.merge(df, on="NAME", how="outer")
 
-    # # Compute ONG fraction as 3regions_ONG / 3regions_flux
-    # summary["ONG_fraction"] = (summary["3regions_ONG"] / summary["3regions_flux"]).replace(
-    #     [np.inf, -np.inf], np.nan
-    # )
-    # summary[["3regions_flux", "3regions_ONG"]] /= 1000
+    # Compute ONG fraction as 3regions_ONG / 3regions_flux
+    summary["ONG_fraction"] = (summary["ONG"] / summary["flux"]).replace(
+        [np.inf, -np.inf], np.nan
+    )
+    summary[["flux", "ONG"]] /= 1000
 
-    # # Write out
+    # Write out
 
-    # summary.to_csv(outdir_zstats_country / "3regions_summary.csv")
+    summary.to_csv(outdir_zstats_country / "3regions_summary.csv")
 
     ##############################
     # 4) Prep outlines
