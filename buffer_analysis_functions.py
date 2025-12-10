@@ -20,6 +20,8 @@ equal_area_proj = "+proj=laea +lon_0=51.328125 +lat_0=26.7481019 +datum=WGS84 +u
 import geopandas as gpd
 from shapely.ops import unary_union
 
+agg_map = {"Detection freq. 2024": "mean", "BCM 2024": "sum", "Avg temp., K": "mean"}
+
 
 def buffer_in_projection(
     gdf: gpd.GeoDataFrame,
@@ -86,7 +88,8 @@ def buffer_in_projection(
     # Dissolve all overlapping features if requested
     if dissolve:
         # Dissolve in projected CRS, then reproject back
-        gdf_diss = gdf_work.dissolve()  # single feature; attributes aggregated
+        # single feature per country; attributes aggregated by country. Not easy to keep individual objects
+        gdf_diss = gdf_work.dissolve(aggfunc=agg_map, by="Country") # FIX hard-coded
         gdf_diss = gdf_diss.to_crs(orig_crs)
         # Drop helper index column if it survived aggregation
         if "_orig_idx" in gdf_diss.columns:

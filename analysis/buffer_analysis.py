@@ -45,7 +45,6 @@ outdir_zstats_country.mkdir(parents=True, exist_ok=True)
 outdir_zstats_flares.mkdir(parents=True, exist_ok=True)
 
 if __name__ == "__main__":
-        
     ##############################
     # 1) Convert my aggs to WGS84 to mimic James
     ##############################
@@ -72,7 +71,6 @@ if __name__ == "__main__":
     #         da_wgs84 = da_wgs84.rio.write_crs("EPSG:4326")
     #         da_wgs84.to_netcdf(wgs84_pth)
 
-
     ##############################
     # 2) Multiplpy by dissagregation fraction
     ##############################
@@ -97,12 +95,12 @@ if __name__ == "__main__":
     ##############################
     # 3) Zonal stats: countries
     ##############################
-    rasters = {
-        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_flux.vrt": "sum",
-        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_ONG.vrt": "sum",
-        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_O_ONG_f.vrt": "mean",
-    }
-    countries = f.load_countries(use_mask="minimal")
+    # rasters = {
+    #     "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_flux.vrt": "sum",
+    #     "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_ONG.vrt": "sum",
+    #     "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_O_ONG_f.vrt": "mean",
+    # }
+    # countries = f.load_countries(use_mask="minimal")
     # for raster_pth in rasters.keys():
     #     raster = rxr.open_rasterio(raster_pth)
     #     zs = zonal_stats(
@@ -173,7 +171,8 @@ if __name__ == "__main__":
         "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_55_92_53_selected_v2/James/edk_out/_geoprocessing/kuwait_landfill_mask.gpkg.shp"
     )
     # raster_pth = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_flux.vrt"
-    agg_map = {"Detection freq. 2024": "mean", "BCM 2024": "sum", "Avg temp., K": "mean", "sum": "sum"}
+    agg_map = f.agg_map.copy()
+    agg_map.update({"sum": "sum"})
 
     for raster_pth, stat in rasters.items():
         summary = None
@@ -188,10 +187,12 @@ if __name__ == "__main__":
                 f.equidistant_proj,
                 buffer * 1000,
                 None,  # mask,
-                dissolve=False,
+                dissolve=True,
             )
             countriesXbuffers = gpd.overlay(
-                countries.explode(ignore_index=True, index_parts=False), gdf_buff, how="intersection"
+                countries.explode(ignore_index=True, index_parts=False),
+                gdf_buff,
+                how="intersection",
             )
 
             zs = zonal_stats(
@@ -230,9 +231,14 @@ if __name__ == "__main__":
         if summary_all is None:
             summary_all = df
         else:
-            summary_all = summary_all.merge(df, on=["NAME", "buffer"], how="outer", suffixes=("", "_dup"))
+            summary_all = summary_all.merge(
+                df, on=["NAME", "buffer"], how="outer", suffixes=("", "_dup")
+            )
 
     # Remove duplicate columns
     summary_all = summary_all.loc[:, ~summary_all.columns.str.endswith("_dup")]
     summary_all.to_csv(outdir_zstats_flares / "3regions_summary.csv", index=False)
 
+    ##############################
+    # 6) Merge flares and countries zstats
+    ##############################
