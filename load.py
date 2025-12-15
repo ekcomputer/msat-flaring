@@ -72,3 +72,23 @@ def load_energy_institute(
     df["oilprod_ej_est"] = kbd2ej(df.oilprod_kbd)
     df["g_og_ratio"] = df.gasprod_ej / (df.gasprod_ej + df.oilprod_ej_est)
     return df
+
+
+def load_energy_intensity(
+    pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Datasets/WoodMac/20251210_Production_Statistics.csv",
+    nat_gas_ch4_fraction = 0.8,
+):
+    df = pd.read_csv(pth, encoding="latin1")
+    df["gas_production_t_hr"] = (
+        df["Oil and gas emissions (t/h)"] / df["Loss rates (%)"] / nat_gas_ch4_fraction # df["Gas versus oil production percentage"]
+    )
+    df[["Gas versus oil production percentage", "Loss rates (%)"]] *= 100
+    df.rename(
+        {
+            "Kuwait†": "Kuwait",
+            # "Gas versus oil production percentage": "Gas versus oil production",
+            # "Loss rates (%)": "Loss rate",
+        },
+        inplace=True,
+    )
+    return df
