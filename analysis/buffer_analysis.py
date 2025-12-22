@@ -99,57 +99,57 @@ if __name__ == "__main__":
     ##############################
     # 3) Zonal stats: countries
     ##############################
-    rasters = {
-        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_flux.vrt": "sum",
-        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_ONG.vrt": "sum",
-        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_O_ONG_f.vrt": "mean",
-    }
-    countries = f.load_countries(use_mask="minimal")
-    for raster_pth in rasters.keys():
-        raster = rxr.open_rasterio(raster_pth)
-        zs = zonal_stats(
-            countries,
-            raster_pth,
-            stats=["mean", "sum", "count"],
-            nodata=None,
-            geojson_out=False,
-            raster_out=False,
-        )
-        gdf_out = countries.join(pd.DataFrame(zs).dropna(), how="inner")
+    # rasters = {
+    #     "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_flux.vrt": "sum",
+    #     "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_ONG.vrt": "sum",
+    #     "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_O_ONG_f.vrt": "mean",
+    # }
+    # countries = f.load_countries(use_mask="minimal")
+    # for raster_pth in rasters.keys():
+    #     raster = rxr.open_rasterio(raster_pth)
+    #     zs = zonal_stats(
+    #         countries,
+    #         raster_pth,
+    #         stats=["mean", "sum", "count"],
+    #         nodata=None,
+    #         geojson_out=False,
+    #         raster_out=False,
+    #     )
+    #     gdf_out = countries.join(pd.DataFrame(zs).dropna(), how="inner")
 
-        # write out to outdir_zstats_country
-        outpath = outdir_zstats_country / (Path(raster_pth).stem + "_by_country.gpkg")
-        gdf_out.to_file(outpath, driver="GPKG")
+    #     # write out to outdir_zstats_country
+    #     outpath = outdir_zstats_country / (Path(raster_pth).stem + "_by_country.gpkg")
+    #     gdf_out.to_file(outpath, driver="GPKG")
 
-        # write out as csv
-        outpath_csv = outdir_zstats_country / (Path(raster_pth).stem + "_by_country.csv")
-        gdf_out.drop(columns="geometry").to_csv(outpath_csv, index=False)
+    #     # write out as csv
+    #     outpath_csv = outdir_zstats_country / (Path(raster_pth).stem + "_by_country.csv")
+    #     gdf_out.drop(columns="geometry").to_csv(outpath_csv, index=False)
 
-    pass
+    # pass
 
-    ## Now load each output csv and merge on NAME to make a summary. keep the stat indicated
-    # in `rasters` and replace with stem of file.
+    # ## Now load each output csv and merge on NAME to make a summary. keep the stat indicated
+    # # in `rasters` and replace with stem of file.
 
-    summary = None
-    for raster_pth, stat in rasters.items():
-        outpath_csv = outdir_zstats_country / (Path(raster_pth).stem + "_by_country.csv")
-        df = pd.read_csv(outpath_csv)
-        df = df[["NAME", stat]].rename(columns={stat: Path(raster_pth).stem.replace("3regions_", "")})
+    # summary = None
+    # for raster_pth, stat in rasters.items():
+    #     outpath_csv = outdir_zstats_country / (Path(raster_pth).stem + "_by_country.csv")
+    #     df = pd.read_csv(outpath_csv)
+    #     df = df[["NAME", stat]].rename(columns={stat: Path(raster_pth).stem.replace("3regions_", "")})
 
-        if summary is None:
-            summary = df
-        else:
-            summary = summary.merge(df, on="NAME", how="outer")
+    #     if summary is None:
+    #         summary = df
+    #     else:
+    #         summary = summary.merge(df, on="NAME", how="outer")
 
-    # Compute ONG fraction as 3regions_ONG / 3regions_flux
-    summary["ONG_fraction"] = (summary["ONG"] / summary["flux"]).replace(
-        [np.inf, -np.inf], np.nan
-    )
-    summary[["flux", "ONG"]] /= 1000
+    # # Compute ONG fraction as 3regions_ONG / 3regions_flux
+    # summary["ONG_fraction"] = (summary["ONG"] / summary["flux"]).replace(
+    #     [np.inf, -np.inf], np.nan
+    # )
+    # summary[["flux", "ONG"]] /= 1000
 
-    # Write out
+    # # Write out
 
-    summary.to_csv(outdir_zstats_country / "3regions_summary.csv")
+    # summary.to_csv(outdir_zstats_country / "3regions_summary.csv")
 
     ##############################
     # 4) Prep outlines
@@ -165,8 +165,14 @@ if __name__ == "__main__":
     # 5) Buffer analysis: by flare
     ##############################
     rasters = {
-        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_flux.vrt": "sum",
-        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_ONG.vrt": "sum",
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_flux.vrt": [
+            "sum",
+            "count",
+        ],
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_ONG.vrt": [
+            "sum",
+            "count",
+        ],
         # "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_O_ONG_f.vrt": "mean",
     }
     countries = f.load_countries(use_mask="minimal", bbox=(40, 17, 66, 34))
@@ -176,9 +182,9 @@ if __name__ == "__main__":
     )
     # raster_pth = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_flux.vrt"
     agg_map = f.agg_map.copy()
-    agg_map.update({"sum": "sum"})
+    agg_map.update({"sum": "sum", "count": "sum"})
 
-    for raster_pth, stat in rasters.items():
+    for raster_pth, stats in rasters.items():
         summary = None
         print(raster_pth)
         # outpath_csv = outdir_zstats_country / (Path(raster_pth).stem + "_by_country.csv")
@@ -202,7 +208,7 @@ if __name__ == "__main__":
             zs = zonal_stats(
                 countriesXbuffers,
                 raster_pth,
-                stats=[stat],
+                stats=stats,
                 nodata=None,
                 geojson_out=False,
                 raster_out=False,
@@ -222,9 +228,13 @@ if __name__ == "__main__":
             col_name = f"{field.replace(' ', '_')}_{method}"
             # output_col_names[field] = col_name
             rename_dict[field] = col_name
-        rename_dict.update({"sum": f"{var}_{stat}"})
+        for stat in stats:
+            rename_dict.update({stat: f"{var}_{stat}"})
+            if stat is not "count":
+                summary[stat] /= 1000
+
+        
         summary = summary.rename(columns=rename_dict)
-        summary[f"{var}_{stat}"] /= 1000
         summary.set_index(["NAME", "buffer"]).to_csv(outdir_zstats_flares / f"3regions_{var}.csv")
 
     pass
