@@ -1,12 +1,13 @@
 import sys
 from pathlib import Path
+
+import geopandas as gpd
+import numpy as np
+import pandas as pd
 import rioxarray as rxr
 import xarray as xr
-from rasterstats import zonal_stats
-import geopandas as gpd
-import pandas as pd
-import numpy as np
 from matplotlib import pyplot as plt
+from rasterstats import zonal_stats
 
 parent = str(Path.cwd().parent)
 sys.path.insert(0, str(Path.cwd()))
@@ -231,15 +232,39 @@ if __name__ == "__main__":
         for stat in stats:
             rename_dict.update({stat: f"{var}_{stat}"})
             if stat is not "count":
+                # units : t / hr
                 summary[stat] /= 1000
 
-        
+        # normalize fluxes by area
         summary = summary.rename(columns=rename_dict)
+
+        # Convert counts to areas using pixel_area_geographic
+        count_col = f"{var}_count"
+        area_col = f"{var}_area_km2"
+        if count_col in summary.columns:
+            da = rxr.open_rasterio(raster_pth)
+            # uses approximation that all cells in the domain have the same area (WGS projection)
+            # in reality, min area: 16.68, max: 18.59, mean: 17.71
+            # Units: km2
+            summary[area_col] = summary[count_col] * f.pixel_area_geographic(da).mean().data / 1e6
+
+        # Create flux rate fields (flux per unit area)
+        sum_col = f"{var}_sum"
+        flux_rate_col = f"{var}_rate"
+        if sum_col in summary.columns and area_col in summary.columns:
+            # units : kg / hr / km2
+            summary[flux_rate_col] = summary[sum_col] / summary[area_col] * 1e3
+            # Handle division by zero
+            summary[flux_rate_col] = summary[flux_rate_col].replace([np.inf, -np.inf], np.nan)
+
         summary.set_index(["NAME", "buffer"]).to_csv(outdir_zstats_flares / f"3regions_{var}.csv")
 
     pass
     # Load and merge all CSVs in outdir_zstats_flares
     summary_all = None
+
+    # delete previous merged file versions
+    (outdir_zstats_flares / "3regions_summary.csv").unlink(missing_ok=True)
     for csv_file in outdir_zstats_flares.glob("*.csv"):
         df = pd.read_csv(csv_file)
         if summary_all is None:
