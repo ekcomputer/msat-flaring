@@ -1,4 +1,5 @@
 import pandas as pd
+import geopandas as gpd
 from units import kg_hr2mt_yr, bcm2mt, kbd2ej
 
 
@@ -22,6 +23,24 @@ def load_flares_by_complete_country(
         .dropna(subset="Avg_temp.,_K_mean")
         .drop(columns="Unnamed: 0")
     )
+
+
+def load_outline(pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_outline.gpkg"):
+    """ represents the outline of observations, prior to intersecting with countries
+    TODO: update with James 3 regions
+    """
+    gdf = gpd.read_file(pth)
+    return gdf
+
+
+def load_viirs(
+    pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/shp/VIIRS_Global_flaring_d.7_slope_0.029353_2024_v20240730_web_IDmatch.gpkg",
+    observed_region=False,
+):
+    if observed_region == True:
+        mask = load_outline()
+    df = gpd.read_file(pth, mask=mask)
+    return df
 
 
 def load_iea_emissions(
