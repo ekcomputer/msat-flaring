@@ -1,6 +1,7 @@
-import pandas as pd
 import geopandas as gpd
-from units import kg_hr2mt_yr, bcm2mt, kbd2ej
+import pandas as pd
+
+from units import bcm2mt, kbd2ej, kg_hr2mt_yr
 
 
 def load_flares_by_country(
@@ -25,22 +26,116 @@ def load_flares_by_complete_country(
     )
 
 
-def load_outline(pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_outline.gpkg"):
-    """ represents the outline of observations, prior to intersecting with countries
+def load_outline(
+    pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_outline.gpkg",
+):
+    """represents the outline of observations, prior to intersecting with countries
     TODO: update with James 3 regions
     """
     gdf = gpd.read_file(pth)
     return gdf
 
 
-def load_viirs(
+def load_viirs_24(
     pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/shp/VIIRS_Global_flaring_d.7_slope_0.029353_2024_v20240730_web_IDmatch.gpkg",
     observed_region=False,
 ):
+    """Loads VIIRS flares dataset for 2024, with optional boundary masking to observed region"""
     if observed_region == True:
         mask = load_outline()
     df = gpd.read_file(pth, mask=mask)
     return df
+
+
+def _clean_viirs_columns(df):
+    """Rename VIIRS dataframe columns to consistent naming convention"""
+    rename_map = {
+        "Avg_Temp_K": "Avg_temp.,_K_mean",
+        "Clear_obs_2012": "Clear_obs_2012",
+        "Clear_obs_2013": "Clear_obs_2013",
+        "Clear_obs_2014": "Clear_obs_2014",
+        "Detection freq. 2023": "Detection frequency 2023",
+        "Detection freq. 2024": "Detection frequency 2024",
+        "BCM_2017": "BCM 2017",
+        "Avg. temp": "Avg. temp., K",
+        "Avg temp., K": "Avg. temp., K",
+        "Avg_Temp_K": "Avg. temp., K",
+        "BCM 2017": "BCM_2017",
+        # "'Detection freq.": "",
+    }
+    df = df.rename(columns=rename_map)
+    df.columns = (
+        df.columns.str.replace(".", "", regex=False)
+        .str.replace(",", "", regex=False)
+        .str.replace(" ", "_")
+    )
+    # Todo: drop all Detection frequency.. in favor of Detection_frequency_XXXX
+    return df.rename(columns=rename_map)
+
+
+def load_viirs_time_series():
+    """Loads and concatenates VIIRS flares datasets from 2012-2024"""
+    files = [
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.0298_2012-2016_web.xlsx",
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2017_web_v1.xlsx",
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2018_web.xlsx",
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2019_web_v20201114.xlsx",
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2020_web_v1.xlsx",
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2021_web.xlsx",
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2022_v20230526_web.xlsx",
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2023_v20230614_web_IDmatch.xlsx",
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2024_v20240730_web_IDmatch.xlsx",
+    ]
+    dfs = [pd.read_excel(pth) for pth in files]
+    df = pd.concat(dfs, ignore_index=True)
+    df = _clean_viirs_columns(df)
+    # Rename BCM_XXXX columns to BCM and create a year field
+    bcm_cols = [col for col in df.columns if col.startswith("BCM_")]
+    df_melted = df.melt(
+        id_vars="IDMYC",
+        value_vars=bcm_cols,
+        var_name="year",
+        value_name="BCM",
+    )
+
+    temp_cols = [col for col in df.columns if col.startswith("Avg_temp_K")]
+    df_melted = df_melted.merge(
+        df.melt(
+            id_vars="IDMYC",
+            value_vars=temp_cols,
+            var_name="year_temp",
+            value_name="Temp_K",
+        ),
+        on="IDMYC",
+    )
+
+    detection_cols = [col for col in df.columns if col.startswith("Detection_frequency_")]
+    df_melted = df_melted.merge(
+        df.melt(
+            id_vars="IDMYC",
+            value_vars=detection_cols,
+            var_name="year_detection",
+            value_name="Detection_frequency",
+        ),
+        on="IDMYC",
+    )
+
+    clear_cols = [col for col in df.columns if col.startswith("Clear_obs_")]
+    df_melted = df_melted.merge(
+        df.melt(
+            id_vars="IDMYC",
+            value_vars=clear_cols,
+            var_name="year_clear",
+            value_name="Clear_obs",
+        ),
+        on="IDMYC",
+    )
+    df_melted["year"] = df_melted["year"].str.replace("BCM_", "").astype(int)
+    df = df_melted
+    return df
+
+
+load_viirs_time_series()
 
 
 def load_iea_emissions(
