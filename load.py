@@ -13,6 +13,17 @@ def load_flares_by_country(
     )
 
 
+def load_flares_by_complete_country(
+    pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/shp/edk_out/flares_by_country.csv",
+):
+    """Loads dataset of VIIRS flares summed by country, globally"""
+    return (
+        pd.read_csv(pth, index_col="NAME")
+        .dropna(subset="Avg_temp.,_K_mean")
+        .drop(columns="Unnamed: 0")
+    )
+
+
 def load_iea_emissions(
     pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Datasets/IEA/IEA_global_methane_tracker/edk_out/IEA Methane Emissions 2024.xlsx",
 ):
@@ -76,11 +87,13 @@ def load_energy_institute(
 
 def load_energy_intensity(
     pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Datasets/WoodMac/20251210_Production_Statistics.csv",
-    nat_gas_ch4_fraction = 0.8,
+    nat_gas_ch4_fraction=0.8,
 ):
     df = pd.read_csv(pth, encoding="latin1")
     df["gas_production_t_hr"] = (
-        df["Oil and gas emissions (t/h)"] / df["Loss rates (%)"] / nat_gas_ch4_fraction # df["Gas versus oil production percentage"]
+        df["Oil and gas emissions (t/h)"]
+        / df["Loss rates (%)"]
+        / nat_gas_ch4_fraction  # df["Gas versus oil production percentage"]
     )
     df[["Gas versus oil production percentage", "Loss rates (%)"]] *= 100
     df.rename(
