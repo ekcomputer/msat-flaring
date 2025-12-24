@@ -1,4 +1,0 @@
-from load import load_viirs_country_time_series, viirs_country_ts_pth
-
-viirs_country_ts = load_viirs_country_time_series()
-viirs_country_ts.to_csv(viirs_country_ts_pth)

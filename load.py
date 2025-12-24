@@ -3,9 +3,8 @@ import pandas as pd
 
 from units import bcm2mt, kbd2ej, kg_hr2mt_yr
 
-viirs_country_ts_pth = (
-    "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/edk_out/VIIRS_countryxobs_12_24.csv"
-)
+viirs_countryxobs_ts_pth = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/edk_out/VIIRS_countryxobs_12_24.csv"
+viirs_country_ts_pth = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/edk_out/VIIRS_country_12_24.csv"
 
 
 def load_flares_by_country(
@@ -28,6 +27,17 @@ def load_flares_by_complete_country(
         .dropna(subset="Avg_temp.,_K_mean")
         .drop(columns="Unnamed: 0")
     )
+
+
+def load_countries(
+    pth="/Volumes/thebe/Other/GIS_data/Natural_Earth/packages/Natural_Earth_quick_start/10m_cultural/ne_10m_admin_0_countries.shp",
+    countries=None,
+):
+    """Loads country boundaries, with optional filtering to specific countries"""
+    gdf = gpd.read_file(pth)
+    if countries is not None:
+        gdf = gdf[gdf["NAME"].isin(countries)]
+    return gdf
 
 
 def load_outline(
@@ -87,12 +97,14 @@ def _clean_viirs_columns(df):
     return df.rename(columns=rename_map)
 
 
-def load_viirs_time_series_2012_2016(
+def _load_viirs_time_series_2012_2016(
     pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.0298_2012-2016_web.xlsx",
     sheet_name="flares_upstream",
     multiplier=0.01,
 ):
-    """Loads, clips, and concatenates VIIRS flares datasets from 2012-2016"""
+    """Loads, clips, and concatenates VIIRS flares datasets from 2012-2016
+    Same temp for each year, so no need to melt that column
+    """
     df = pd.read_excel(pth, sheet_name=sheet_name)
     detection_freq_cols = [col for col in df.columns if col.startswith("Detection_frequency_")]
     for col in detection_freq_cols:
@@ -108,7 +120,7 @@ def load_viirs_time_series_2012_2016(
     df_bcm["year"] = df_bcm["year"].str.replace("BCM_", "")
     df_freq = df.melt(
         id_vars=["id_key"],
-        value_vars=[col for col in df.columns if col.startswith("Detection_frequency_")],
+        value_vars=detection_freq_cols,
         var_name="year",
         value_name="Detection_frequency",
     )
@@ -117,7 +129,7 @@ def load_viirs_time_series_2012_2016(
     return pd.merge(df_bcm, df_freq, on=["id_key", "year"])
 
 
-def load_viirs_2017_plus(path, sheet_name, multiplier):
+def _load_viirs_2017_plus(path, sheet_name, multiplier):
     """Load and clean VIIRS data from 2017 onwards"""
     df = pd.read_excel(path, sheet_name=sheet_name)
     df = _clean_viirs_columns(df)
@@ -135,11 +147,13 @@ def load_viirs_2017_plus(path, sheet_name, multiplier):
 
 def load_viirs_country_time_series(
     countries=["Iran", "Iraq", "Kuwait", "Oman", "Saudi Arabia", "United Arab Emirates"],
+    observations_only=True,
 ):
-    """Loads, clips, and concatenates VIIRS flares datasets from 2012-2024
+    """
+    Loads, clips, aggregates by country, and concatenates VIIRS flares datasets from 2012-2024
 
-    TODO: load upstream and downstream separately"""
-    countries = load_outline_x_countries(countries=countries)
+    TODO: load upstream and downstream separately
+    """
     files = {
         "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.0298_2012-2016_web.xlsx": {
             "sheet": None,
@@ -178,22 +192,26 @@ def load_viirs_country_time_series(
             "multiplier": 1,
         },
     }
+    if observations_only == True:
+        df_countries = load_outline_x_countries(countries=countries)
+    else:
+        df_countries = load_countries(countries=countries)
     dfs = []
 
-    # All years in loop, 2-12-2016 special treatment
+    # All years in loop, 2012-2016 special treatment
     for pth, sheet_info in files.items():
         if (
             pth
             == "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.0298_2012-2016_web.xlsx"
         ):
-            df = load_viirs_time_series_2012_2016()
+            df = _load_viirs_time_series_2012_2016()
         else:
-            df = load_viirs_2017_plus(pth, sheet_info["sheet"], sheet_info["multiplier"])
+            df = _load_viirs_2017_plus(pth, sheet_info["sheet"], sheet_info["multiplier"])
 
         df = gpd.GeoDataFrame(
             df, geometry=gpd.points_from_xy(df.Longitude, df.Latitude), crs="EPSG:4326"
         )
-        df = gpd.sjoin(df, countries, how="inner", predicate="within")
+        df = gpd.sjoin(df, df_countries, how="inner", predicate="within")
         df = df.drop(columns=[col for col in df.columns if col.startswith("index_")])
 
         # Aggregate by country
@@ -210,6 +228,9 @@ def load_viirs_country_time_series(
     df = pd.concat(dfs, ignore_index=False)
     df = df.set_index("NAME").set_index("year", append=True)
     return df.sort_index()
+
+
+# load_viirs_country_time_series()
 
 
 def load_iea_emissions(
