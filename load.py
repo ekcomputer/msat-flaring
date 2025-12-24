@@ -74,21 +74,34 @@ def _clean_viirs_columns(df):
 
 
 def load_viirs_time_series():
-    """Loads and concatenates VIIRS flares datasets from 2012-2024"""
-    files = [
-        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.0298_2012-2016_web.xlsx",
-        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2017_web_v1.xlsx",
-        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2018_web.xlsx",
-        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2019_web_v20201114.xlsx",
-        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2020_web_v1.xlsx",
-        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2021_web.xlsx",
-        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2022_v20230526_web.xlsx",
-        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2023_v20230614_web_IDmatch.xlsx",
-        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2024_v20240730_web_IDmatch.xlsx",
-    ]
-    dfs = [pd.read_excel(pth) for pth in files]
-    df = pd.concat(dfs, ignore_index=True)
+    """Loads and concatenates VIIRS flares datasets from 2012-2024
+
+    TODO: load upstream and downstream separately"""
+    files = {
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.0298_2012-2016_web.xlsx": "flares_upstream",
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2017_web_v1.xlsx": "flares_upstream",
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2018_web.xlsx": "flares upstream",
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2019_web_v20201114.xlsx": "flare upstream",
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2020_web_v1.xlsx": "flare upstream",
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2021_web.xlsx": "flare upstream",
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2022_v20230526_web.xlsx": "flare upstream",
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2023_v20230614_web_IDmatch.xlsx": "flare upstream",
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2024_v20240730_web_IDmatch.xlsx": "flare upstream",
+    }
+    dfs = [pd.read_excel(pth, sheet_name=sheet) for pth, sheet in files.items()]
+    df = dfs[0]
+    for d in dfs[1:]:
+        print("1")
+        df = df.merge(
+            d,
+            on=["Latitude", "Longitude"],
+            how="outer",
+            validate="one_to_one",
+            suffixes=("", "_dup"),
+        )
+        df = df.drop(columns=[col for col in df.columns if col.endswith("_dup")])
     df = _clean_viirs_columns(df)
+
     # Rename BCM_XXXX columns to BCM and create a year field
     bcm_cols = [col for col in df.columns if col.startswith("BCM_")]
     df_melted = df.melt(
