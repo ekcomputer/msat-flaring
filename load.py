@@ -1,10 +1,12 @@
 import geopandas as gpd
 import pandas as pd
+import numpy as np
 
 from units import bcm2mt, kbd2ej, kg_hr2mt_yr
 
 viirs_countryxobs_ts_pth = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/edk_out/VIIRS_countryxobs_12_24.csv"
 viirs_country_ts_pth = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/edk_out/VIIRS_country_12_24.csv"
+viirs_default_country_ts_pth = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/edk_out/VIIRS_country_default_12_24.csv"
 
 
 def load_flares_by_country(
@@ -87,6 +89,7 @@ def _clean_viirs_columns(df):
         "Avg_Temp_K": "Avg. temp., K",
         "BCM 2017": "BCM_2017",
         "Detection freq.": "Detection_frequency",
+        "FlareCount": "Flare count",
     }
     df = df.rename(columns=rename_map)
     df.columns = (
@@ -230,7 +233,114 @@ def load_viirs_country_time_series(
     return df.sort_index()
 
 
-# load_viirs_country_time_series()
+def _load_viirs_time_series_countries_2012_2016(
+    pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.0298_2012-2016_web.xlsx",
+    sheet_name="iso_upstream",
+    multiplier=0.01,
+):
+    """ """
+    df = pd.read_excel(pth, sheet_name=sheet_name)
+
+    df = _clean_viirs_columns(df)
+
+    df_bcm = df.melt(
+        id_vars=["Country", "Flare_count"],
+        value_vars=[col for col in df.columns if col.startswith("sum_BCM_")],
+        var_name="year",
+        value_name="BCM",
+    )
+    df_bcm["year"] = df_bcm["year"].str.replace("sum_BCM_", "")
+
+    return df_bcm
+
+
+def _load_viirs_countries_2017_plus(path, sheet_name, multiplier):
+    """Load and clean VIIRS data from 2017 onwards"""
+    df = pd.read_excel(path, sheet_name=sheet_name)
+    df = _clean_viirs_columns(df)
+
+    # Extract year from columns and save to new field
+    df["year"] = (
+        df.columns[df.columns.str.contains("BCM")][0].split("_")[1]
+        if any(df.columns.str.contains("BCM"))
+        else None
+    )
+    df.columns = df.columns.str.replace(r"_\d{4}$", "", regex=True)
+    return df
+
+
+def load_viirs_country_time_series_default(
+    countries=["Iran", "Iraq", "Kuwait", "Oman", "Saudi Arabia", "United Arab Emirates"],
+    observations_only=True,
+):
+    """
+    Loads VIIRS flares datasets from 2012-2024, pulls default country aggregation (including
+    offshore) and aligns by year
+
+    TODO: load upstream and downstream separately
+    """
+    files = {
+        # "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.0298_2012-2016_web.xlsx": {
+        #     "sheet": None,
+        #     "multiplier": None,
+        # },
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2017_web_v1.xlsx": {
+            "sheet": None,
+            "multiplier": None,
+        },
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2018_web.xlsx": {
+            "sheet": "countries upstream",
+            "multiplier": 0.01,
+        },
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2019_web_v20201114.xlsx": {
+            "sheet": "countries upstream",
+            "multiplier": 0.01,
+        },
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2020_web_v1.xlsx": {
+            "sheet": "countries upstream",
+            "multiplier": 0.01,
+        },
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2021_web.xlsx": {
+            "sheet": "countries upstream",
+            "multiplier": 0.01,
+        },
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2022_v20230526_web.xlsx": {
+            "sheet": "countries upstream",
+            "multiplier": 1,
+        },
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2023_v20230614_web_IDmatch.xlsx": {
+            "sheet": "countries upstream",
+            "multiplier": 1,
+        },
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2024_v20240730_web_IDmatch.xlsx": {
+            "sheet": "countries upstream",
+            "multiplier": 1,
+        },
+    }
+
+    # All years in loop, 2012-2016 and 2017 special treatment
+    dfs = []
+    for pth, sheet_info in files.items():
+        if np.isin(
+            pth,
+            [
+                # "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.0298_2012-2016_web.xlsx",
+                "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2017_web_v1.xlsx",
+            ],
+        ):
+            df = _load_viirs_time_series_countries_2012_2016(pth)
+        else:
+            df = _load_viirs_countries_2017_plus(pth, sheet_info["sheet"], sheet_info["multiplier"])
+
+        dfs.append(df)
+
+    # Concatenate all years and set year as second index
+    df = pd.concat(dfs, ignore_index=False)
+    df = df.set_index("Country").set_index("year", append=True)
+    return df.sort_index()
+
+
+# load_viirs_country_time_series_default()
 
 
 def load_iea_emissions(

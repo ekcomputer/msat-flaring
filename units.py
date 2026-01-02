@@ -3,7 +3,9 @@ def kg_hr2mt_yr(kg_hr):
 
 
 def bcm2mt(bcm, ch4_frac=1):
-    """BCF to megatonnes"""
+    """BCF to megatonnes
+    Conversion factor is 0.7168945 * ch4_frac
+    """
     return bcm * 35.315 * 1000000 * 20.3 / 1000 / 1000000 * ch4_frac
 
 
