@@ -7,6 +7,8 @@ from units import bcm2mt, kbd2ej, kg_hr2mt_yr
 viirs_countryxobs_ts_pth = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/edk_out/VIIRS_countryxobs_12_24.csv"
 viirs_country_ts_pth = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/edk_out/VIIRS_country_12_24.csv"
 viirs_default_country_ts_pth = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/edk_out/VIIRS_country_default_12_24.csv"
+viirs_field_ts_pth = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/edk_out/VIIRS_field_12_24.csv"
+viirs_field_observed_ts_pth = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/edk_out/VIIRS_field_observed_12_24.csv"
 
 
 def load_flares_by_country(
@@ -61,6 +63,18 @@ def load_outline_x_countries(
     """
     gdf = gpd.read_file(pth)
     gdf = gdf[gdf["NAME"].isin(countries)]
+    return gdf
+
+
+def load_ogim_fields(
+    pth="/Volumes/metis/Datasets/EDF_OGIM/OGIM_v2.7.gpkg",
+    layer="Oil_and_Natural_Gas_Fields",
+    observed_only=False,
+):
+    gdf = gpd.read_file(pth, layer=layer)
+    if observed_only == True:
+        mask = load_outline()
+        gdf = gpd.clip(gdf, mask)
     return gdf
 
 
@@ -150,7 +164,8 @@ def _load_viirs_2017_plus(path, sheet_name, multiplier):
 
 def load_viirs_country_time_series(
     countries=["Iran", "Iraq", "Kuwait", "Oman", "Saudi Arabia", "United Arab Emirates"],
-    observations_only=True,
+    aggregation="country",
+    observed_only=True,
 ):
     """
     Loads, clips, aggregates by country, and concatenates VIIRS flares datasets from 2012-2024
@@ -195,10 +210,15 @@ def load_viirs_country_time_series(
             "multiplier": 1,
         },
     }
-    if observations_only == True:
-        df_countries = load_outline_x_countries(countries=countries)
+    if aggregation == "country":
+        if observed_only:
+            df_countries = load_outline_x_countries(countries=countries)
+        else:
+            df_countries = load_countries(countries=countries)
+    elif aggregation == "field":
+        df_countries = load_ogim_fields(observed_only=observed_only).to_crs("EPSG:4326")
     else:
-        df_countries = load_countries(countries=countries)
+        raise ValueError("aggregation must be one of 'country', or 'field'")
     dfs = []
 
     # All years in loop, 2012-2016 special treatment
@@ -214,7 +234,12 @@ def load_viirs_country_time_series(
         df = gpd.GeoDataFrame(
             df, geometry=gpd.points_from_xy(df.Longitude, df.Latitude), crs="EPSG:4326"
         )
-        df = gpd.sjoin(df, df_countries, how="inner", predicate="within")
+        if aggregation == "field":
+            df = gpd.sjoin_nearest(df, df_countries, how="inner", max_distance=0.1)
+            grouping_col = "OGIM_ID"
+        else:
+            df = gpd.sjoin(df, df_countries, how="inner", predicate="within")
+            grouping_col = "NAME"
         df = df.drop(columns=[col for col in df.columns if col.startswith("index_")])
 
         # Aggregate by country
@@ -222,14 +247,15 @@ def load_viirs_country_time_series(
             "Detection_frequency": "mean",
             "BCM": "sum",
             "Avg_temp_K": "mean",
+            "COUNTRY": "first",  # from OGIM
         }
         agg_cols = {col: agg_map[col] for col in agg_map if col in df.columns}
-        df_agg = df.groupby(["NAME", "year"]).agg(agg_cols).reset_index()
+        df_agg = df.groupby([grouping_col, "year"]).agg(agg_cols).reset_index()
         dfs.append(df_agg)
 
     # Concatenate all years and set year as second index
     df = pd.concat(dfs, ignore_index=False)
-    df = df.set_index("NAME").set_index("year", append=True)
+    df = df.set_index(grouping_col).set_index("year", append=True)
     return df.sort_index()
 
 
