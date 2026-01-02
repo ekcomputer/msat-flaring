@@ -247,6 +247,7 @@ def load_viirs_country_time_series(
             "Detection_frequency": "mean",
             "BCM": "sum",
             "Avg_temp_K": "mean",
+            "Latitude": "count", # from VIIRS, just use to count within aggregation boundary
             "COUNTRY": "first",  # from OGIM
         }
         agg_cols = {col: agg_map[col] for col in agg_map if col in df.columns}
@@ -255,6 +256,8 @@ def load_viirs_country_time_series(
 
     # Concatenate all years and set year as second index
     df = pd.concat(dfs, ignore_index=False)
+    if "Latitude" in df.columns:
+        df = df.rename(columns={"Latitude": "Count"})
     df = df.set_index(grouping_col).set_index("year", append=True)
     return df.sort_index()
 
