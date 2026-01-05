@@ -424,10 +424,13 @@ def load_iea_emissions(
 
 def load_energy_institute(
     pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Datasets/Energy-institute/Panel_format.xlsx",
+    year=None,
 ):
     df = pd.read_excel(
         pth, usecols=["Country", "Year", "gasprod_bcm", "gasprod_ej", "oilprod_kbd"]
-    ).query("Year == 2024")
+    )
+    if year is not None:
+        df.query(f"Year == {year}", inplace=True)
     df["oilprod_ej_est"] = kbd2ej(df.oilprod_kbd)
     df["g_og_ratio"] = df.gasprod_ej / (df.gasprod_ej + df.oilprod_ej_est)
     return df
