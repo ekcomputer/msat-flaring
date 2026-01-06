@@ -247,7 +247,7 @@ def load_viirs_country_time_series(
             "Detection_frequency": "mean",
             "BCM": "sum",
             "Avg_temp_K": "mean",
-            "Latitude": "count", # from VIIRS, just use to count within aggregation boundary
+            "Latitude": "count",  # from VIIRS, just use to count within aggregation boundary
             "COUNTRY": "first",  # from OGIM
         }
         agg_cols = {col: agg_map[col] for col in agg_map if col in df.columns}
@@ -426,9 +426,7 @@ def load_energy_institute(
     pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Datasets/Energy-institute/Panel_format.xlsx",
     year=None,
 ):
-    df = pd.read_excel(
-        pth, usecols=["Country", "Year", "gasprod_bcm", "gasprod_ej", "oilprod_kbd"]
-    )
+    df = pd.read_excel(pth, usecols=["Country", "Year", "gasprod_bcm", "gasprod_ej", "oilprod_kbd"])
     if year is not None:
         df.query(f"Year == {year}", inplace=True)
     df["oilprod_ej_est"] = kbd2ej(df.oilprod_kbd)
@@ -456,3 +454,27 @@ def load_energy_intensity(
         inplace=True,
     )
     return df
+
+
+def load_wti(
+    pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Datasets/EIA/Cushing_OK_WTI_Spot_Price_FOB_annual.csv",
+):
+    df = pd.read_csv(pth, skiprows=4)
+    df.rename(
+        columns={"Cushing OK WTI Spot Price FOB Dollars per Barrel": "WTI_USD_per_bbl"},
+        inplace=True,
+    )
+    return df.sort_values("Year")
+
+
+def load_henry_hub(
+    pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Datasets/EIA/Henry_Hub_Natural_Gas_Spot_Price_annual.csv",
+):
+    df = pd.read_csv(pth, skiprows=4)
+    df.rename(
+        columns={
+            "Henry Hub Natural Gas Spot Price Dollars per Million Btu": "Henry_Hub_USD_per_MMBtu"
+        },
+        inplace=True,
+    )
+    return df.sort_values("Year")
