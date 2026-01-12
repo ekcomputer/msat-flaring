@@ -1,6 +1,6 @@
 import geopandas as gpd
-import pandas as pd
 import numpy as np
+import pandas as pd
 
 from units import bcm2mt, kbd2ej, kg_hr2mt_yr
 
@@ -262,13 +262,13 @@ def load_viirs_country_time_series(
     return df.sort_index()
 
 
-def _load_viirs_time_series_countries_2012_2016(
+def _load_viirs_time_series_countries_2012_2017(
     pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.0298_2012-2016_web.xlsx",
     sheet_name="iso_upstream",
     multiplier=0.01,
 ):
     """ """
-    df = pd.read_excel(pth, sheet_name=sheet_name)
+    df = pd.read_excel(pth, sheet_name=sheet_name).dropna(subset=["Country"])
 
     df = _clean_viirs_columns(df)
 
@@ -285,7 +285,7 @@ def _load_viirs_time_series_countries_2012_2016(
 
 def _load_viirs_countries_2017_plus(path, sheet_name, multiplier):
     """Load and clean VIIRS data from 2017 onwards"""
-    df = pd.read_excel(path, sheet_name=sheet_name)
+    df = pd.read_excel(path, sheet_name=sheet_name).dropna(subset=["Country"])
     df = _clean_viirs_columns(df)
 
     # Extract year from columns and save to new field
@@ -357,7 +357,7 @@ def load_viirs_country_time_series_default(
                 "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VIIRS_Global_flaring_d.7_slope_0.029353_2017_web_v1.xlsx",
             ],
         ):
-            df = _load_viirs_time_series_countries_2012_2016(pth)
+            df = _load_viirs_time_series_countries_2012_2017(pth)
         else:
             df = _load_viirs_countries_2017_plus(pth, sheet_info["sheet"], sheet_info["multiplier"])
 
