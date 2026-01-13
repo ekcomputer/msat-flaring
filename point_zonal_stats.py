@@ -1,32 +1,39 @@
+from pathlib import Path
 import geopandas as gpd
 
-"""Use like zonal stats, but for points instead of raster data"""
+"""Use like zonal stats, but for points instead of raster data
+
+Currently calculates aggregated flare volume estimates for both all countries and observed parts of countries
+"""
 
 equal_area_proj = "+proj=laea +lon_0=51.328125 +lat_0=26.7481019 +datum=WGS84 +units=m +no_defs"
 
 # Paths
-points_path = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/shp/VIIRS_Global_flaring_d.7_slope_0.029353_2024_v20240730_web_IDmatch.gpkg"
-# polygons_path = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_55_92_53/country_intersect_observations.shp"
-# output_path = (
-#     "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_55_92_53/country_sum_output.gpkg"
-# )
-# country_field = "SOVEREIGNT"
+analysis_dir = Path("/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/v3")
+viirs_analysis_dir = Path(
+    "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/shp"
+)
+points_path = (
+    viirs_analysis_dir / "VIIRS_Global_flaring_d.7_slope_0.029353_2024_v20240730_web_IDmatch.gpkg"
+)
 
-# polygons_path = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/comb_UAE_Oman_8_48_46_47/mean/derived/country_intersect_observations.gpkg"
-# output_path = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/comb_UAE_Oman_8_48_46_47/mean/derived/flares_by_country.gpkg"
-# country_field = "NAME"
-
-## Global analysis by country
-# polygons_path = "/Volumes/thebe/Other/GIS_data/Natural_Earth/packages/Natural_Earth_quick_start/10m_cultural/ne_10m_admin_0_countries.shp"
-# output_path = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/shp/edk_out/flares_by_country.gpkg"
 country_field = "NAME"
 
-## Regional analysis, three domains
+## Global analysis by country
 polygons_path = (
     # "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/common/country_intersect_observations.gpkg"
-    "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_outline_intersect_countries.gpkg"
+    "/Volumes/thebe/Other/GIS_data/Natural_Earth/packages/Natural_Earth_quick_start/10m_cultural/ne_10m_admin_0_countries.shp"
 )
-output_path = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/shp/edk_out/flares_by_country_3regions.gpkg"
+output_path = viirs_analysis_dir / "edk_out/flares_by_country.gpkg"
+
+
+## Regional analysis, three domains
+# polygons_path = (
+#     # "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/common/country_intersect_observations.gpkg"
+#     analysis_dir
+#     / "3regions_outline_intersect_countries.gpkg"
+# )
+# output_path =viirs_analysis_dir / "edk_out/flares_by_country_3regions.gpkg"
 
 # Configuration
 agg_map = {"Detection freq. 2024": "mean", "BCM 2024": "sum", "Avg temp., K": "mean"}
@@ -69,6 +76,6 @@ print(result.sort_values(col_name).loc[:5, [country_field, col_name]])
 # Write out result (with and w/o geometry preserved)
 result.to_file(output_path, driver="GPKG")
 result[[country_field, "area_km2"] + list(rename_dict.values())].to_csv(
-    output_path.replace(".gpkg", ".csv")
+    output_path._str.replace(".gpkg", ".csv")
 )
 print(f"✅ Saved: {output_path}")

@@ -1,14 +1,21 @@
+from pathlib import Path
+
 import geopandas as gpd
 import numpy as np
 import pandas as pd
 
 from units import bcm2mt, kbd2ej, kg_hr2mt_yr
 
+# by country (x msat obs)
 viirs_countryxobs_ts_pth = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/edk_out/VIIRS_countryxobs_12_24.csv"
 viirs_country_ts_pth = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/edk_out/VIIRS_country_12_24.csv"
 viirs_default_country_ts_pth = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/edk_out/VIIRS_country_default_12_24.csv"
+
+# by oilfield
 viirs_field_ts_pth = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/edk_out/VIIRS_field_12_24.csv"
 viirs_field_observed_ts_pth = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/edk_out/VIIRS_field_observed_12_24.csv"
+
+analysis_dir = Path("/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/v3")
 
 
 def load_flares_by_country(
@@ -45,22 +52,18 @@ def load_countries(
 
 
 def load_outline(
-    pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_outline.gpkg",
+    pth=analysis_dir / "3regions_outline.gpkg",
 ):
-    """represents the outline of observations, prior to intersecting with countries
-    TODO: update with James 3 regions
-    """
+    """represents the outline of observations, prior to intersecting with countries"""
     gdf = gpd.read_file(pth)
     return gdf
 
 
 def load_outline_x_countries(
-    pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_outline_intersect_countries.gpkg",
+    pth=analysis_dir / "3regions_outline_intersect_countries.gpkg",
     countries=["Iran", "Iraq", "Kuwait", "Oman", "Saudi Arabia", "United Arab Emirates"],
 ):
-    """represents the outline of observations, after intersecting with countries
-    TODO: update with James 3 regions
-    """
+    """represents the outline of observations, after intersecting with countries"""
     gdf = gpd.read_file(pth)
     gdf = gdf[gdf["NAME"].isin(countries)]
     return gdf

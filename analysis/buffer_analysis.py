@@ -13,23 +13,23 @@ parent = str(Path.cwd().parent)
 sys.path.insert(0, str(Path.cwd()))
 import buffer_analysis_functions as f
 from kludge_ong import kludge_ong
+import shutil
 
 """Compute zonal stats on MSAT emissions based on countries and buffers around flares"""
 
 # I/O
-outdir = Path("/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted")
-inputs = {
-    "Saudi_ghawar": Path(
-        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/comb_281_50_9_51/mean/mean_4km.tif"
-    ),
-    "Rub_al_khali": Path(
-        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/comb_UAE_Oman_8_48_46_47/mean/mean_4km.tif"
-    ),
-}
+outdir = Path("/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/v3")
+
 james_inputs = {
     "Zagros": Path(
-        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_55_92_53_selected_v2/James/edk_out/zagros_area_weighted_flux_053_055_092_20251126.nc"
-    )
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/James_EDF/v3/ZAGROS_053_055_092_area_weighted_flux_INT_MethaneSAT_ONG.nc"
+    ),
+    "Saudi_ghawar": Path(
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/James_EDF/v3/SAUDI_009_050_051_area_weighted_flux_INT_MethaneSAT_ONG.nc"
+    ),
+    "Rub_al_khali": Path(
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/James_EDF/v3/UAE_008_046_047_048_area_weighted_flux_INT_MethaneSAT_ONG.nc"
+    ),
 }
 
 # with my reprojection and ONG fraction
@@ -48,52 +48,21 @@ outdir_zstats_flares.mkdir(parents=True, exist_ok=True)
 
 if __name__ == "__main__":
     ##############################
-    # 1) Convert my aggs to WGS84 to mimic James
+    # 1) Copy files to working dir
     ##############################
 
-    # for region_name, aggr_path in inputs.items():
-    #     wgs84_pth = outdir / (region_name + "_WGS84.nc")
-    #     da = rxr.open_rasterio(aggr_path)
-    #     da = da.where(da < 1e39)
-    #     da_wgs84 = f.reproject_fluxes(da, 0.04)
-
-    #     # write out
-    #     if not wgs84_pth.exists():
-    #         da_wgs84.to_netcdf(wgs84_pth)
-    # pass
-
-    # ## Custom for James netcdfs, after my editing script
-    # for region_name, aggr_path in james_inputs.items():
-    #     wgs84_pth = outdir / (region_name + "_WGS84.nc")
-
-    #     da_wgs84 = f.load_netcdf_with_crs(aggr_path)
-    #     if not wgs84_pth.exists():
-    #         da_wgs84 = da_wgs84.astype(np.float64)
-    #         da_wgs84 = da_wgs84[["flux", "flux_km2", "area_km2"]]
-    #         da_wgs84 = da_wgs84.rio.write_crs("EPSG:4326")
-    #         da_wgs84.to_netcdf(wgs84_pth)
-
-    ##############################
-    # 2) Multiplpy by dissagregation fraction
-    ##############################
-
-    # cams = f.load_netcdf_with_crs(cams_path)
-    # for wgs84_file in outdir.glob("*_WGS84.nc"):
-    #     ong_frac_pth = str(wgs84_file).replace("_WGS84.nc", "_WGS84_ONG.nc")
-    #     da = f.load_netcdf_with_crs(wgs84_file)
-    #     da_mult = f.reproject_multiply(da, cams, ["flux", "flux_km2"], "ong_frac", ["o_ong_frac"])
-    #     da_mult.to_netcdf(ong_frac_pth)
-    # pass
-
-    # # TEMP
-    # kludge_ong()
+    for region_name, aggr_path in james_inputs.items():
+        wgs84_pth = outdir / (region_name + "_WGS84_ONG.nc")
+        
+        if not wgs84_pth.exists():
+            shutil.copy2(aggr_path, wgs84_pth)
 
     ## Gdal:
     """
     gdalbuildvrt 3regions_flux.vrt NETCDF:"Saudi_ghawar_WGS84.nc":flux NETCDF:"Rub_al_khali_WGS84.nc":flux NETCDF:"Zagros_WGS84.nc":flux
     gdalbuildvrt 3regions_flux_km2.vrt NETCDF:"Saudi_ghawar_WGS84.nc":flux_km2 NETCDF:"Rub_al_khali_WGS84.nc":flux_km2 NETCDF:"Zagros_WGS84.nc":flux_km2
 
-    gdalbuildvrt -b 1 3regions_ONG.vrt NETCDF:"Saudi_ghawar_WGS84_ONG.nc":flux NETCDF:"Rub_al_khali_WGS84_ONG.nc":flux NETCDF:"Zagros_WGS84_ONG.nc":flux
+    gdalbuildvrt -b 1 3regions_ONG.vrt NETCDF:"Saudi_ghawar_WGS84_ONG.nc":MethaneSAT_ONG NETCDF:"Rub_al_khali_WGS84_ONG.nc":MethaneSAT_ONG NETCDF:"Zagros_WGS84_ONG.nc":MethaneSAT_ONG
     gdalbuildvrt -b 1 3regions_O_ONG_f.vrt NETCDF:"Saudi_ghawar_WGS84_ONG.nc":o_ong_frac NETCDF:"Rub_al_khali_WGS84_ONG.nc":o_ong_frac NETCDF:"Zagros_WGS84_ONG.nc":o_ong_frac
     """
 
@@ -101,9 +70,9 @@ if __name__ == "__main__":
     # 3) Zonal stats: countries
     ##############################
     # rasters = {
-    #     "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_flux.vrt": "sum",
+    #     # "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_flux.vrt": "sum",
     #     "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_ONG.vrt": "sum",
-    #     "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_O_ONG_f.vrt": "mean",
+    #     # "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_O_ONG_f.vrt": "mean",
     # }
     # countries = f.load_countries(use_mask="minimal")
     # for raster_pth in rasters.keys():
@@ -135,7 +104,9 @@ if __name__ == "__main__":
     # for raster_pth, stat in rasters.items():
     #     outpath_csv = outdir_zstats_country / (Path(raster_pth).stem + "_by_country.csv")
     #     df = pd.read_csv(outpath_csv)
-    #     df = df[["NAME", stat]].rename(columns={stat: Path(raster_pth).stem.replace("3regions_", "")})
+    #     df = df[["NAME", stat]].rename(
+    #         columns={stat: Path(raster_pth).stem.replace("3regions_", "")}
+    #     )
 
     #     if summary is None:
     #         summary = df
@@ -143,10 +114,11 @@ if __name__ == "__main__":
     #         summary = summary.merge(df, on="NAME", how="outer")
 
     # # Compute ONG fraction as 3regions_ONG / 3regions_flux
-    # summary["ONG_fraction"] = (summary["ONG"] / summary["flux"]).replace(
-    #     [np.inf, -np.inf], np.nan
-    # )
-    # summary[["flux", "ONG"]] /= 1000
+    # # summary["ONG_fraction"] = (summary["ONG"] / summary["flux"]).replace([np.inf, -np.inf], np.nan)
+    # summary[[
+    #     # "flux", 
+    #     "ONG"
+    #     ]] /= 1000
 
     # # Write out
 
@@ -155,22 +127,22 @@ if __name__ == "__main__":
     ##############################
     # 4) Prep outlines
     ##############################
-    # raster = rxr.open_rasterio(
-    #     "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_flux.vrt"
-    # )
-    # gdf = f.valid_data_outline(raster)
-    # pass
-    # gdf.to_file(outdir / "3regions_outline.gpkg")
+    raster = rxr.open_rasterio(
+        # outdir / "3regions_flux.vrt"
+        outdir / "3regions_ONG.vrt"
+    )
+    gdf = f.valid_data_outline(raster)
+    gdf.to_file(outdir / "3regions_outline.gpkg")
 
     ##############################
     # 5) Buffer analysis: by flare
     ##############################
     rasters = {
-        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_flux.vrt": [
-            "sum",
-            "count",
-        ],
-        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_ONG.vrt": [
+        # outdir / "3regions_flux.vrt": [
+        #     "sum",
+        #     "count",
+        # ],
+        outdir / "3regions_ONG.vrt": [
             "sum",
             "count",
         ],
@@ -231,7 +203,7 @@ if __name__ == "__main__":
             rename_dict[field] = col_name
         for stat in stats:
             rename_dict.update({stat: f"{var}_{stat}"})
-            if stat is not "count":
+            if stat != "count":
                 # units : t / hr
                 summary[stat] /= 1000
 

@@ -2,15 +2,13 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 import rioxarray as rxr
-from rasterstats import zonal_stats
+import xarray as xr
 from pyproj import Geod
+from rasterio.enums import Resampling
 from rasterio.features import shapes
+from rasterstats import zonal_stats
 from shapely.geometry import shape
 from shapely.ops import unary_union
-import xarray as xr
-from rasterio.enums import Resampling
-from rasterstats import zonal_stats
-
 
 """ scripted version of my GIS workflow, which provides ability to run over multiple buffer lengths."""
 
@@ -89,7 +87,7 @@ def buffer_in_projection(
     if dissolve:
         # Dissolve in projected CRS, then reproject back
         # single feature per country; attributes aggregated by country. Not easy to keep individual objects
-        gdf_diss = gdf_work.dissolve(aggfunc=agg_map, by="Country") # FIX hard-coded
+        gdf_diss = gdf_work.dissolve(aggfunc=agg_map, by="Country")  # FIX hard-coded
         gdf_diss = gdf_diss.to_crs(orig_crs)
         # Drop helper index column if it survived aggregation
         if "_orig_idx" in gdf_diss.columns:
@@ -307,11 +305,11 @@ def valid_data_outline(da) -> gpd.GeoDataFrame:
     # Build a boolean mask of valid data
     data = da.data
     if "band" in da.dims:
-        # valid if any band at that pixel is non-NaN
+        # valid if any band at that pixel is non-NaN and abs < 1e38
         band_axis = da.get_axis_num("band")
-        valid_mask = np.any(~np.isnan(data), axis=band_axis)
+        valid_mask = np.any((~np.isnan(data)) & (np.abs(data) < 1e38), axis=band_axis)
     else:
-        valid_mask = ~np.isnan(data)
+        valid_mask = (~np.isnan(data)) & (np.abs(data) < 1e38)
 
     # Convert to uint8 for rasterio.features.shapes
     valid_uint8 = valid_mask.astype("uint8")
