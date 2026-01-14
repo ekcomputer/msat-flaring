@@ -6,7 +6,7 @@ def bcm2mt(bcm, ch4_frac=1):
     """BCF to megatonnes
     Conversion factor is 0.7168945 * ch4_frac
     """
-    return bcm * 35.315 * 1000000 * 20.3 / 1000 / 1000000 * ch4_frac
+    return bcm * 35.3146667 * 1000000 * 20.3 / 1000 / 1000000 * ch4_frac
 
 
 def kbd2ej(kbd):
@@ -25,3 +25,21 @@ def kbd2ej(kbd):
     dtype: float64
     """
     return kbd / 499
+
+
+def kboe2mcm(kboe):
+    """Thousand barrels of oil equivalent to thousand cubic meters
+
+    https://newmedenergy.com/energy-calculator/
+    Option to use 6,000 instead of 5658.5
+
+    """
+    return kboe * 5658.5 / 35.3146667
+
+
+def kboe2gj(kboe):
+    """Thousand barrels of oil equivalent to gigajoules
+
+    See https://www.bp.com/content/dam/bp/business-sites/en/global/corporate/pdfs/energy-economics/statistical-review/bp-stats-review-2022-approximate-conversion-factors.pdf
+    """
+    return kboe * 6.119 * 1e3

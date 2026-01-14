@@ -4,7 +4,7 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 
-from units import bcm2mt, kbd2ej, kg_hr2mt_yr
+from units import bcm2mt, kbd2ej, kboe2mcm, kg_hr2mt_yr, kboe2gj
 
 # by country (x msat obs)
 viirs_countryxobs_ts_pth = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/edk_out/VIIRS_countryxobs_12_24.csv"
@@ -441,6 +441,10 @@ def load_energy_intensity(
     pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Datasets/WoodMac/20251210_Production_Statistics.csv",
     nat_gas_ch4_fraction=0.8,
 ):
+    """Input fields:
+    Region	Gas versus oil production percentage	Oil and gas emissions (t/h)	Loss rates (%)	Energy intensity (kg CH4 / GJ)
+
+    """
     df = pd.read_csv(pth, encoding="latin1")
     df["gas_production_t_hr"] = (
         df["Oil and gas emissions (t/h)"]
@@ -457,6 +461,43 @@ def load_energy_intensity(
         inplace=True,
     )
     return df
+
+
+def load_energy_intensity_v3(
+    pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Datasets/WoodMac/edk_out/20260109_Production_Statistics.xlsx",
+    nat_gas_ch4_fraction=0.8,
+):
+    """Updated for v3 dataset from 1/9/2026, including production statistics
+    Sheet 1 fields:
+    Region	Gas versus oil production percentage	Gas production (kboe/d)	Oil and gas production (kboe/d)	Oil and gas emissions (t/h)	Loss rates (%)	Energy intensity (kg CH4 / GJ)
+    """
+    df = pd.read_excel(pth, sheet_name="Sheet1")
+    df = df[~df["Region"].isin(["Zagros ", "Widyan"])]
+
+    # for compatibility with my previous function
+    df["gas_production_t_hr"] = (
+        bcm2mt(kboe2mcm(df["Gas production (kboe/d)"]) / 1e6, ch4_frac=0.8) * 1e6 / 24
+    )
+
+    # Double-check
+    # df["Energy intensity (kg CH4 / GJ) backup"] = (
+    #     df["Oil and gas emissions (t/h)"]
+    #     * 1000
+    #     / (kboe2gj(df["Oil and gas production (kboe/d)"]) / 24)
+    # )
+    df[["Gas versus oil production percentage", "Loss rates (%)"]] *= 100
+    df.rename(
+        {
+            "Kuwait ": "Kuwait",
+            "United Arab Emirates": "United Arab Emirates",
+            "Oil and gas production (kboe/d)": "Oil and gas production (kboed)",
+        },
+        inplace=True,
+    )
+    return df
+
+
+# load_energy_intensity_v3()
 
 
 def load_wti(
