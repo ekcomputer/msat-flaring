@@ -112,7 +112,10 @@ def pixel_area_geographic(da):
 
     if not hasattr(da, "rio"):
         raise TypeError("da must be a rioxarray-enabled DataArray.")
-    if da.rio.crs is None or not da.rio.crs.is_geographic:
+    if da.rio.crs is None:
+        # Assume WGS84 if no CRS is defined
+        da = da.rio.write_crs("EPSG:4326")
+    if not da.rio.crs.is_geographic:
         raise ValueError("da must have a geographic CRS (e.g. EPSG:4326).")
     if not {"y", "x"}.issubset(set(da.dims)):
         raise ValueError("da must have 'y' and 'x' dimensions.")
