@@ -173,7 +173,7 @@ if __name__ == "__main__":
         ],
         # "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_O_ONG_f.vrt": "mean",
     }
-    countries = f.load_countries(use_mask="minimal", bbox=(40, 17, 66, 34))
+    countries = f.load_countries(use_mask="plume", bbox=(40, 17, 66, 34))
     viirs = f.load_viirs()
     mask = gpd.read_file(
         "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_55_92_53_selected_v2/James/edk_out/_geoprocessing/kuwait_landfill_mask.gpkg.shp"

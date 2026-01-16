@@ -447,7 +447,7 @@ def load_countries(
     Path to countries shapefile.
     mask_pth : str
     Path to mask GeoPackage/shapefile.
-    use_mask : str, optional
+    use_mask : str, optional. Options for kuwait landfill are: minimal, aggressive, plume, full-plume
     If provided, filters mask by `domain == use_mask` and subtracts from countries.
 
     Returns
