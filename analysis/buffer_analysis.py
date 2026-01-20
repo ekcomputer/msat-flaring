@@ -93,9 +93,9 @@ if __name__ == "__main__":
     # 3) Zonal stats: countries
     ##############################
     rasters = {
-        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_flux.vrt": "sum",
-        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_ONG.vrt": "sum",
-        # "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_O_ONG_f.vrt": "mean",
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/v3/3regions_flux.vrt": "sum",
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/v3/3regions_ONG.vrt": "sum",
+        # "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/James_EDF/v3/3regions_O_ONG_f.vrt": "mean",
     }
     countries = f.load_countries(use_mask=COUNTRY_MASK)
     for raster_pth in rasters.keys():
@@ -140,7 +140,7 @@ if __name__ == "__main__":
     # summary["ONG_fraction"] = (summary["ONG"] / summary["flux"]).replace([np.inf, -np.inf], np.nan)
     summary[
         [
-            # "flux",
+            "flux",
             "ONG"
         ]
     ] /= 1000
@@ -152,12 +152,13 @@ if __name__ == "__main__":
     ##############################
     # 4) Prep outlines
     ##############################
-    # raster = rxr.open_rasterio(
-    #     # outdir / "3regions_flux.vrt"
-    #     outdir / "3regions_ONG.vrt"
-    # )
-    # gdf = f.valid_data_outline(raster)
-    # gdf.to_file(outdir / "3regions_outline.gpkg")
+    raster = rxr.open_rasterio(
+        # outdir / "3regions_flux.vrt"
+        outdir
+        / "3regions_ONG.vrt"
+    )
+    gdf_countryxobservations = f.valid_data_outline(raster)
+    gdf_countryxobservations.to_file(outdir / "3regions_outline.gpkg")
 
     ##############################
     # 5) Buffer analysis: by flare
@@ -177,12 +178,9 @@ if __name__ == "__main__":
     }
     countries = f.load_countries(use_mask=COUNTRY_MASK)  # , bbox=(40, 17, 66, 34))
     viirs = f.load_viirs()
-    # mask = gpd.read_file(
-    #     "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_55_92_53_selected_v2/James/edk_out/_geoprocessing/kuwait_landfill_mask.gpkg.shp"
-    # )
-    # raster_pth = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_flux.vrt"
+
     agg_map = f.agg_map.copy()
-    agg_map.update({"sum": "sum", "count": "sum"})
+    agg_map.update({"sum": "sum", "count": "sum", "area_buffer_km2": "sum"})
     del agg_map["BCM 2024"]
 
     for raster_pth, stats in rasters.items():
@@ -216,10 +214,14 @@ if __name__ == "__main__":
                 nodata=None,
                 geojson_out=False,
                 raster_out=False,
+                all_touched=False,  # false by default
             )
 
             merged = countriesXbuffers.join(pd.DataFrame(zs).dropna(), how="inner")
             merged["buffer"] = buffer
+            merged["area_buffer_km2"] = (
+                merged.clip(gdf_countryxobservations).to_crs(f.equal_area_proj).area / 1e6
+            )
             df_summary = merged.groupby(["NAME", "buffer"], as_index=False).agg(agg_map)
 
             if summary is None:
@@ -242,22 +244,12 @@ if __name__ == "__main__":
         # normalize fluxes by area
         summary = summary.rename(columns=rename_dict)
 
-        # Convert counts to aprox. areas using pixel_area_geographic (update in analysis/plot_plumes_vs_flares_scripted.ipynb)
-        count_col = f"{var}_count"
-        area_col = f"{var}_area_km2_"
-        if count_col in summary.columns:
-            da = rxr.open_rasterio(raster_pth)
-            # uses approximation that all cells in the domain have the same area (WGS projection)
-            # in reality, min area: 16.68, max: 18.59, mean: 17.71
-            # Units: km2
-            summary[area_col] = summary[count_col] * f.pixel_area_geographic(da).mean().data / 1e6
-
         # Create flux rate fields (flux per unit area)
         sum_col = f"{var}_sum"
-        flux_rate_col = f"{var}_rate_"
-        if sum_col in summary.columns and area_col in summary.columns:
+        flux_rate_col = f"{var}_rate"
+        if sum_col in summary.columns:
             # units : kg / hr / km2
-            summary[flux_rate_col] = summary[sum_col] / summary[area_col] * 1e3
+            summary[flux_rate_col] = summary[sum_col] / summary["area_buffer_km2_sum"] * 1e3
             # Handle division by zero
             summary[flux_rate_col] = summary[flux_rate_col].replace([np.inf, -np.inf], np.nan)
 
