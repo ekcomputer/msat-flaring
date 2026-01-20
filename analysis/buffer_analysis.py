@@ -20,6 +20,8 @@ import shutil
 # I/O
 outdir = Path("/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/v3")
 
+COUNTRY_MASK = "plume"
+
 james_inputs = {
     "Zagros": {
         "total": Path(
@@ -95,7 +97,7 @@ if __name__ == "__main__":
         "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_ONG.vrt": "sum",
         # "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_O_ONG_f.vrt": "mean",
     }
-    countries = f.load_countries(use_mask="minimal")
+    countries = f.load_countries(use_mask=COUNTRY_MASK)
     for raster_pth in rasters.keys():
         raster = rxr.open_rasterio(raster_pth)
         zs = zonal_stats(
@@ -173,14 +175,15 @@ if __name__ == "__main__":
         ],
         # "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_O_ONG_f.vrt": "mean",
     }
-    countries = f.load_countries(use_mask="plume", bbox=(40, 17, 66, 34))
+    countries = f.load_countries(use_mask=COUNTRY_MASK)  # , bbox=(40, 17, 66, 34))
     viirs = f.load_viirs()
-    mask = gpd.read_file(
-        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_55_92_53_selected_v2/James/edk_out/_geoprocessing/kuwait_landfill_mask.gpkg.shp"
-    )
+    # mask = gpd.read_file(
+    #     "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_55_92_53_selected_v2/James/edk_out/_geoprocessing/kuwait_landfill_mask.gpkg.shp"
+    # )
     # raster_pth = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_flux.vrt"
     agg_map = f.agg_map.copy()
     agg_map.update({"sum": "sum", "count": "sum"})
+    del agg_map["BCM 2024"]
 
     for raster_pth, stats in rasters.items():
         summary = None
@@ -193,8 +196,8 @@ if __name__ == "__main__":
             gdf_buff = f.buffer_in_projection(
                 viirs,
                 f.equidistant_proj,
-                buffer * 1000,
-                None,  # mask,
+                distance=buffer * 1000,
+                mask=None,  # mask,
                 dissolve=True,
             )
             countriesXbuffers = gpd.overlay(
@@ -202,6 +205,9 @@ if __name__ == "__main__":
                 gdf_buff,
                 how="intersection",
             )
+
+            # After overlay, this stat is meaningless
+            del countriesXbuffers["BCM 2024"]
 
             zs = zonal_stats(
                 countriesXbuffers,
@@ -211,6 +217,7 @@ if __name__ == "__main__":
                 geojson_out=False,
                 raster_out=False,
             )
+
             merged = countriesXbuffers.join(pd.DataFrame(zs).dropna(), how="inner")
             merged["buffer"] = buffer
             df_summary = merged.groupby(["NAME", "buffer"], as_index=False).agg(agg_map)
@@ -235,9 +242,9 @@ if __name__ == "__main__":
         # normalize fluxes by area
         summary = summary.rename(columns=rename_dict)
 
-        # Convert counts to areas using pixel_area_geographic
+        # Convert counts to aprox. areas using pixel_area_geographic (update in analysis/plot_plumes_vs_flares_scripted.ipynb)
         count_col = f"{var}_count"
-        area_col = f"{var}_area_km2"
+        area_col = f"{var}_area_km2_"
         if count_col in summary.columns:
             da = rxr.open_rasterio(raster_pth)
             # uses approximation that all cells in the domain have the same area (WGS projection)
@@ -247,7 +254,7 @@ if __name__ == "__main__":
 
         # Create flux rate fields (flux per unit area)
         sum_col = f"{var}_sum"
-        flux_rate_col = f"{var}_rate"
+        flux_rate_col = f"{var}_rate_"
         if sum_col in summary.columns and area_col in summary.columns:
             # units : kg / hr / km2
             summary[flux_rate_col] = summary[sum_col] / summary[area_col] * 1e3

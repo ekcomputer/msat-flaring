@@ -27,6 +27,7 @@ def buffer_in_projection(
     distance: float,
     mask: gpd.GeoDataFrame | gpd.GeoSeries | None = None,
     dissolve: bool = False,
+    dissolve_by: str | None = None,
     **buffer_kwargs,
 ) -> gpd.GeoDataFrame:
     """
@@ -63,7 +64,8 @@ def buffer_in_projection(
     gdf_work["_orig_idx"] = gdf_work.index
 
     # Reproject to the equidistant projection for buffering
-    gdf_work = gdf_work.to_crs(equidistant_proj)
+    if gdf_work.crs != equidistant_proj:
+        gdf_work = gdf_work.to_crs(equidistant_proj)
 
     # Buffer in projected CRS
     gdf_work["geometry"] = gdf_work.geometry.buffer(distance, **buffer_kwargs)
@@ -87,7 +89,7 @@ def buffer_in_projection(
     if dissolve:
         # Dissolve in projected CRS, then reproject back
         # single feature per country; attributes aggregated by country. Not easy to keep individual objects
-        gdf_diss = gdf_work.dissolve(aggfunc=agg_map, by="Country")  # FIX hard-coded
+        gdf_diss = gdf_work.dissolve(aggfunc=agg_map, by=dissolve_by)
         gdf_diss = gdf_diss.to_crs(orig_crs)
         # Drop helper index column if it survived aggregation
         if "_orig_idx" in gdf_diss.columns:
@@ -437,6 +439,7 @@ def load_countries(
     mask_pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_55_92_53_selected_v2/James/edk_out/_geoprocessing/kuwait_landfill_mask.gpkg.shp",
     use_mask=None,
     bbox=None,
+    to_crs=None,
 ):
     """
     Load countries GeoDataFrame and optionally subtract a masked region.
@@ -456,6 +459,9 @@ def load_countries(
     Countries geometry, optionally masked.
     """
     gdf = gpd.read_file(pth, columns=["NAME"], engine="pyogrio", bbox=bbox)
+
+    if to_crs is not None and gdf.crs != to_crs:
+        gdf = gdf.to_crs(to_crs)
 
     if use_mask is not None:
         mask_gdf = gpd.read_file(mask_pth)
