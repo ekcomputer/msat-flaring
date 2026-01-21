@@ -2,6 +2,11 @@ def kg_hr2mt_yr(kg_hr):
     return kg_hr * 24 * 365 / 1e9
 
 
+def mt_yr2kg_hr(mt_yr):
+    """Inverse of kg_hr2mt_yr: megatonnes per year to kilograms per hour"""
+    return mt_yr * 1e9 / (24 * 365)
+
+
 def bcm2mt(bcm, ch4_frac=1):
     """BCF to megatonnes
     Conversion factor is 0.7168945 * ch4_frac
@@ -10,9 +15,11 @@ def bcm2mt(bcm, ch4_frac=1):
 
 
 def kbd2ej(kbd):
-    """Thousand barrels per day of oil to exajoules
-    Based on:
+    """Thousand barrels per day of oil (over a year) to exajoules (10^18 J)
+    Based on empirical relationship between vars in Energy Institude dataset:
     (df_ei.oilcons_kbd / df_ei.oilcons_ej).describe()
+
+    Updated using EDF calc for my region
 
         count    104.000000
     mean     499.442810
@@ -24,7 +31,7 @@ def kbd2ej(kbd):
     max      601.615933
     dtype: float64
     """
-    return kbd / 499
+    return kbd / 447.4343
 
 
 def kboe2mcm(kboe):
