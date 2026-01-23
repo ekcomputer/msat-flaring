@@ -88,6 +88,8 @@ def load_viirs_24(
     """Loads VIIRS flares dataset for 2024, with optional boundary masking to observed region"""
     if observed_region == True:
         mask = load_outline()
+    else:
+        mask = None
     df = gpd.read_file(pth, mask=mask)
     return df
 

@@ -1,5 +1,8 @@
 from pathlib import Path
+
 import geopandas as gpd
+import numpy as np
+import pandas as pd
 
 """Use like zonal stats, but for points instead of raster data
 
@@ -36,7 +39,11 @@ output_path = viirs_analysis_dir / "edk_out/flares_by_country.gpkg"
 # output_path =viirs_analysis_dir / "edk_out/flares_by_country_3regions.gpkg"
 
 # Configuration
-agg_map = {"Detection freq. 2024": "mean", "BCM 2024": "sum", "Avg temp., K": "mean"}
+agg_map = {
+    "Detection freq. 2024": ["mean", "wt_avg"],
+    "BCM 2024": ["sum"],
+    "Avg temp., K": ["mean", "wt_avg"],
+}
 
 # Load both layers
 points = gpd.read_file(points_path)
@@ -55,27 +62,59 @@ if points.crs != polygons.crs:
 
 # Spatial join: assign each point to its containing polygon
 joined = gpd.sjoin(points, polygons, how="inner", predicate="within")
-# Group by polygon identifier and aggregate
-summary = joined.groupby(country_field, as_index=False).agg(agg_map)
 
-# Rename column for claritya
-output_col_names = {}
-rename_dict = {}
-for field, method in agg_map.items():
-    col_name = f"{field.replace(' ', '_')}_{method}"
-    output_col_names[field] = col_name
-    rename_dict[field] = col_name
 
-summary = summary.rename(columns=rename_dict)
+# Function for aggregation
+def wt_avg(x):
+    weights = joined.loc[x.index, weight_field]
+    # Filter out NaN weights and corresponding values
+    valid_mask = ~np.isnan(weights) & (weights > 0)
+    if valid_mask.sum() == 0 or weights[valid_mask].sum() == 0:
+        return np.nan
+    return np.average(x[valid_mask], weights=weights[valid_mask])
+
+
+# Group by polygon identifier and aggregate with weighted averages
+weight_field = "BCM 2024"
+agg_funcs = {}
+for field, methods in agg_map.items():
+    # Map each method, replacing "wt_avg" with the function
+    field_aggs = []
+    for method in methods:
+        if method == "wt_avg":
+            field_aggs.append(wt_avg)
+        else:
+            field_aggs.append(method)
+
+    # Store as list if multiple, otherwise as single value
+    agg_funcs[field] = field_aggs if len(field_aggs) > 1 else field_aggs[0]
+
+summary = joined.groupby(country_field, as_index=False).agg(agg_funcs)
+
+# Flatten multi-level column names
+if isinstance(summary.columns, pd.MultiIndex):
+    summary.columns = [
+        f"{col[0].replace(' ', '_')}_{col[1] if isinstance(col[1], str) else 'nan'}"
+        if col[1] != ""
+        else col[0]
+        for col in summary.columns
+    ]
+else:
+    # Handle single-level columns - rename based on agg_map
+    rename_dict = {}
+    for field, methods in agg_map.items():
+        method = methods[0] if isinstance(methods, list) else methods
+        rename_dict[
+            field
+        ] = f"{field.replace(' ', '_')}_{method if isinstance(method, str) else 'nan'}"
+    summary = summary.rename(columns=rename_dict)
 
 # Merge the summed values back to the polygon layer
-result = polygons.merge(summary, on=country_field, how="left")
+result = polygons[[country_field, "area_km2", "geometry"]].merge(summary, on=country_field, how="left")
 
-print(result.sort_values(col_name).loc[:5, [country_field, col_name]])
+print(result.sort_values("BCM_2024_sum", ascending=False).loc[:5, [country_field, "BCM_2024_sum"]])
 
 # Write out result (with and w/o geometry preserved)
 result.to_file(output_path, driver="GPKG")
-result[[country_field, "area_km2"] + list(rename_dict.values())].to_csv(
-    output_path._str.replace(".gpkg", ".csv")
-)
+result.drop(columns="geometry").to_csv(output_path._str.replace(".gpkg", ".csv"))
 print(f"✅ Saved: {output_path}")
