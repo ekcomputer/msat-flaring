@@ -82,7 +82,10 @@ if __name__ == "__main__":
 
     ## Gdal:
     """
+    cd /Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/v3
     gdalbuildvrt 3regions_flux.vrt NETCDF:"Saudi_ghawar_WGS84.nc":flux NETCDF:"Rub_al_khali_WGS84.nc":flux NETCDF:"Zagros_WGS84.nc":flux
+    gdalbuildvrt 3regions_flux_upper.vrt NETCDF:"Saudi_ghawar_WGS84.nc":upper_flux NETCDF:"Rub_al_khali_WGS84.nc":upper_flux NETCDF:"Zagros_WGS84.nc":upper_flux
+    gdalbuildvrt 3regions_flux_lower.vrt NETCDF:"Saudi_ghawar_WGS84.nc":lower_flux NETCDF:"Rub_al_khali_WGS84.nc":lower_flux NETCDF:"Zagros_WGS84.nc":lower_flux
     gdalbuildvrt 3regions_flux_km2.vrt NETCDF:"Saudi_ghawar_WGS84.nc":flux_km2 NETCDF:"Rub_al_khali_WGS84.nc":flux_km2 NETCDF:"Zagros_WGS84.nc":flux_km2
 
     gdalbuildvrt -b 1 3regions_ONG.vrt NETCDF:"Saudi_ghawar_WGS84_ONG.nc":MethaneSAT_ONG NETCDF:"Rub_al_khali_WGS84_ONG.nc":MethaneSAT_ONG NETCDF:"Zagros_WGS84_ONG.nc":MethaneSAT_ONG
@@ -96,6 +99,8 @@ if __name__ == "__main__":
         "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/v3/3regions_flux.vrt": "sum",
         "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/v3/3regions_ONG.vrt": "sum",
         # "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/James_EDF/v3/3regions_O_ONG_f.vrt": "mean",
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/v3/3regions_flux_lower.vrt": "sum",
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/v3/3regions_flux_upper.vrt": "sum",
     }
     countries = f.load_countries(use_mask=COUNTRY_MASK)
     for raster_pth in rasters.keys():
@@ -118,7 +123,22 @@ if __name__ == "__main__":
         outpath_csv = outdir_zstats_country / (Path(raster_pth).stem + "_by_country.csv")
         gdf_out.drop(columns="geometry").to_csv(outpath_csv, index=False)
 
-    pass
+    # Now, as a workaround for uncertainty estimate on ONG data:
+    # compute ONG: total flex ratio, and multiply it by both low and high uncertainty estimates
+    ong = rxr.open_rasterio(list(rasters.keys())[1])
+    flux = rxr.open_rasterio(list(rasters.keys())[0])
+    flux_lower = rxr.open_rasterio(list(rasters.keys())[2])
+    flux_upper = rxr.open_rasterio(list(rasters.keys())[3])
+
+    ong_ratio = ong / flux
+    ong_lower = ong_ratio * flux_lower
+    ong_upper = ong_ratio * flux_upper
+
+    ong_lower.name = "ONG_lower"
+    ong_upper.name = "ONG_upper"
+
+    ong_lower.rio.to_raster("/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/v3/3regions_ONG_lower.tif")
+    ong_upper.to_netcdf("/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/v3/3regions_ONG_upper.nc")
 
     ## Now load each output csv and merge on NAME to make a summary. keep the stat indicated
     # in `rasters` and replace with stem of file.
@@ -138,12 +158,7 @@ if __name__ == "__main__":
 
     # Compute ONG fraction as 3regions_ONG / 3regions_flux
     # summary["ONG_fraction"] = (summary["ONG"] / summary["flux"]).replace([np.inf, -np.inf], np.nan)
-    summary[
-        [
-            "flux",
-            "ONG"
-        ]
-    ] /= 1000
+    summary[["flux", "ONG"]] /= 1000
 
     # Write out
 
