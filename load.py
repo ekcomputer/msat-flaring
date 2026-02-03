@@ -4,7 +4,7 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 
-from units import bcm2mt, kbd2ej, kboe2mcm, kg_hr2mt_yr, kboe2gj
+from units import bcm2mt, kbd2ej, kboe2gj, kboe2mcm, kg_hr2mt_yr
 
 # by country (x msat obs)
 viirs_countryxobs_ts_pth = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/edk_out/VIIRS_countryxobs_12_24.csv"
@@ -499,7 +499,42 @@ def load_energy_intensity_v3(
     return df
 
 
-# load_energy_intensity_v3()
+def load_aggregation_uncertainties(
+    pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/James_EDF/v3/Uncertainties/ZAGROS_SAUDI_UAE_uncertainty_cleaned.xlsx",
+    type="aggregation",
+):
+    """Load uncertainty as a fraction of scene means
+
+    If type == "aggregation", uncertainty is for total flux. If type == "disaggregation", uncertainty
+    is for ONG sector only
+    """
+
+    df = pd.read_excel(pth, sheet_name="Uncertainties_clean").rename(columns={"ID": "NAME"})
+    if type == "aggregation":
+        return (
+            df[
+                [
+                    "NAME",
+                    "Upper bound uncertainty from aggregation (fraction)",
+                    "Lower bound uncertainty from aggregation (fraction)",
+                ]
+            ]
+            .groupby("NAME")
+            .mean()
+        )
+    elif type == "disaggregation":
+        return df.query("Source == 'ONG_Area'")[
+            [
+                "NAME",
+                "Upper bound uncertainty from aggregation + dissaggregation (fraction)",
+                "Lower bound uncertainty from aggregation + dissaggregation (fraction)",
+            ]
+        ]
+    else:
+        raise ValueError
+
+
+load_aggregation_uncertainties()
 
 
 def load_wti(
