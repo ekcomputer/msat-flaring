@@ -11,7 +11,7 @@ set -euo pipefail
 # /Volumes/metis/MSAT/l4_core/multi_pass_analysis/t53_widyan -t_srs EPSG:32638
 
 # bash /Users/ekyzivat/Library/CloudStorage/Dropbox/Python/msat-background-offset/notebooks/multi_pass_analysis/mean_emissions.sh \
-# Use for Iraq/Iran/Kuwait scenes
+# Use for Iraq/Iran/Kuwait (and Saudi) scenes
 # /Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_55_92_53 -t_srs '+proj=tmerc +lat_0=30.1 +lon_0=48.9 +k=0.9996 +x_0=0 +y_0=0 +datum=WGS84 +units=m +no_defs'
 
 l4_local_dir=$1
@@ -56,12 +56,12 @@ find -L "$l4_local_dir" -maxdepth 1 \( -type f -o -type l \) -iname "*.tif" | so
 
 # 3) Sum + valid count across ALL bands (max 12) from the VRT, then compute mean
 band_count="$(gdalinfo "${wrk}/stack_250m.vrt" | awk '/^Band /{n++} END{print n+0}')"
-if (( band_count < 1 || band_count > 24 )); then
-  echo "Error: expected 1..12 bands, got ${band_count}" >&2
-  exit 1
-fi
+# if (( band_count < 1 || band_count > 24 )); then
+#   echo "Error: expected 1..12 bands, got ${band_count}" >&2
+#   exit 1
+# fi
 
-letters="ABCDEFGHIJKL"
+letters="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 calc_args=() vars=()
 for (( b=1; b<=band_count; b++ )); do
   L="${letters:b-1:1}"
@@ -86,19 +86,19 @@ gdal_calc.py --quiet \
   --calc="${sum_expr}" \
   --NoDataValue=nan --type=Float32 --overwrite --hideNoData \
   --creation-option="COMPRESS=DEFLATE" \
-  --outfile "${wrk}/sumif_250m.tif"
+  --outfile "${wrk}/sumif_gt${THRESH}_250m.tif"
 
 # # COUNT(valid) across bands
-# gdal_calc.py --quiet \
-#   "${calc_args[@]}" \
-#   --calc="${cnt_expr}" \
-#   --NoDataValue=0 --type=UInt16 --overwrite --hideNoData \
-#   --creation-option="COMPRESS=DEFLATE" \
-#   --outfile "${wrk}/count_250m.tif"
+gdal_calc.py --quiet \
+  "${calc_args[@]}" \
+  --calc="${cnt_expr}" \
+  --NoDataValue=0 --type=UInt16 --overwrite --hideNoData \
+  --creation-option="COMPRESS=DEFLATE" \
+  --outfile "${wrk}/count_250m.tif"
 
 # Persistence = count of significant / count of valid
 gdal_calc.py --quiet \
-  -A "${wrk}/sumif_250m.tif" -B "${wrk}/count_250m.tif" \
+  -A "${wrk}/sumif_gt${THRESH}_250m.tif" -B "${wrk}/count_250m.tif" \
   --calc="A / numpy.where(B==0, numpy.nan, B)" \
   --NoDataValue=nan --type=Float32 --overwrite --hideNoData \
   --creation-option="COMPRESS=DEFLATE" \
@@ -112,4 +112,12 @@ gdalwarp -q \
   -co COMPRESS=DEFLATE -co TILED=YES -co BIGTIFF=IF_SAFER \
  "${wrk}/sumif_norm_250m.tif" "${outdir}/persistence_gt${THRESH}_4km.tif"
 
+gdalwarp -q \
+  -r max -tr 4000 -4000 -tap \
+  -multi -wo NUM_THREADS=ALL_CPUS \
+  -of GTiff \
+  -co COMPRESS=DEFLATE -co TILED=YES -co BIGTIFF=IF_SAFER \
+  "${wrk}/sumif_gt${THRESH}_250m.tif" "${outdir}/sumif_gt${THRESH}_4km.tif"
+
 echo "Done → ${outdir}/persistence_gt${THRESH}_4km.tif"
+echo "Done → ${outdir}/sumif_gt${THRESH}_4km.tif"
