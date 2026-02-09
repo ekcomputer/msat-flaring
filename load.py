@@ -11,11 +11,16 @@ viirs_countryxobs_ts_pth = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flar
 viirs_country_ts_pth = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/edk_out/VIIRS_country_12_24.csv"
 viirs_default_country_ts_pth = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/edk_out/VIIRS_country_default_12_24.csv"
 
-# by oilfield
+# by oilfield, from load_viirs_country_time_series()
 viirs_field_ts_pth = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/edk_out/VIIRS_field_12_24.csv"
 viirs_field_observed_ts_pth = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/edk_out/VIIRS_field_observed_12_24.csv"
 
 analysis_dir = Path("/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/v3")
+
+# output tables
+output_table_dir = Path(
+    "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/v3/zstats/output_tables"
+)
 
 
 def load_flares_by_country(
@@ -478,14 +483,14 @@ def load_energy_intensity_v3(
 
     # for compatibility with my previous function
     df["gas_production_t_hr"] = (
-        bcm2mt(kboe2mcm(df["Gas production (kboe/d)"]) / 1e6, ch4_frac=0.8) * 1e6 / 24
+        bcm2mt(kboe2mcm(df["Gas production (kboe/d)"]) / 1e6, ch4_frac=0.8) * 1e6 / 24
     )
 
     # Double-check
     # df["Energy intensity (kg CH4 / GJ) backup"] = (
     #     df["Oil and gas emissions (t/h)"]
     #     * 1000
-    #     / (kboe2gj(df["Oil and gas production (kboe/d)"]) / 24)
+    #     / (kboe2gj(df["Oil and gas production (kboe/d)"]) / 24)
     # )
     df[["Gas versus oil production percentage", "Loss rates (%)"]] *= 100
     df.rename(
