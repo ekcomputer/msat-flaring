@@ -44,19 +44,20 @@ polygons_path = Path(
     "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_55_92_53_selected_v2/James/edk_out/derived/oilfield-tesselation/OGIM-fields-tesselation.gpkg"
 )
 output_path = viirs_analysis_dir / "edk_out/flares_by_field.gpkg"  # Zagros only
-country_field = "OGIM_ID"
-additional_fields = ["COUNTRY", "AREA_KM2_2"]
+region_field = "OGIM_ID"
+additional_fields = ["COUNTRY", "AREA_KM2"]
+
 # Configuration
 agg_map = {
     "Detection freq. 2024": ["mean", "wt_avg"],
-    "BCM 2024": ["sum"],
+    "BCM 2024": ["sum", "count"],
     "Avg temp., K": ["mean", "wt_avg"],
 }
 
 # Load both layers
 points = gpd.read_file(points_path)
-polygons = gpd.read_file(polygons_path, columns=country_field).loc[
-    :, [country_field] + ["geometry"] + additional_fields
+polygons = gpd.read_file(polygons_path, columns=region_field).loc[
+    :, [region_field] + ["geometry"] + additional_fields
 ]
 
 # Add area attribute to polygons using equal area projection
@@ -64,7 +65,7 @@ polygons_ea = polygons.to_crs(equal_area_proj)
 polygons["area_km2"] = polygons_ea.geometry.area / 1e6
 
 # Dissolve polygons by country_field (in case countries are in multiple features, as is in the case of my regional analysis)
-polygons = polygons.dissolve(by=country_field).reset_index()
+polygons = polygons.dissolve(by=region_field).reset_index()
 
 # Ensure both layers use the same CRS
 if points.crs != polygons.crs:
@@ -104,7 +105,7 @@ for field, methods in agg_map.items():
     # Store as list if multiple, otherwise as single value
     agg_funcs[field] = field_aggs if len(field_aggs) > 1 else field_aggs[0]
 
-summary = joined.groupby(country_field, as_index=False).agg(agg_funcs)
+summary = joined.groupby(region_field, as_index=False).agg(agg_funcs)
 
 # Flatten multi-level column names
 if isinstance(summary.columns, pd.MultiIndex):
@@ -125,13 +126,14 @@ else:
     summary = summary.rename(columns=rename_dict)
 
 # Merge the summed values back to the polygon layer
-result = polygons[[country_field, "area_km2", "geometry"] + additional_fields].merge(
-    summary, on=country_field, how="left"
+result = polygons[[region_field, "area_km2", "geometry"] + additional_fields].merge(
+    summary, on=region_field, how="left"
 )
 
-print(result.sort_values("BCM_2024_sum", ascending=False).loc[:5, [country_field, "BCM_2024_sum"]])
+print(result.sort_values("BCM_2024_sum", ascending=False).loc[:5, [region_field, "BCM_2024_sum"]])
 
 # Write out result (with and w/o geometry preserved)
+result.rename(columns={"AREA_KM2": "AREA_KM2_2"}, inplace=True)  # Avoid duplicate column name error when writing to GPKG
 result.to_file(output_path, driver="GPKG")
 result.drop(columns="geometry").to_csv(output_path._str.replace(".gpkg", ".csv"))
 print(f"✅ Saved: {output_path}")

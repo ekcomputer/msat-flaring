@@ -193,7 +193,7 @@ if __name__ == "__main__":
         outdir
         / "3regions_ONG.vrt"
     )
-    gdf_countryxobservations = f.valid_data_outline(raster) # actually country outline x obs
+    gdf_countryxobservations = f.valid_data_outline(raster)  # actually country outline x obs
     # gdf_countryxobservations.to_file(outdir / "3regions_outline.gpkg")
 
     ##############################
