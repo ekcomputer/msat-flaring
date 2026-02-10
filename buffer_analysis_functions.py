@@ -480,3 +480,10 @@ def load_viirs(
 ):
     gdf = gpd.read_file(pth, bbox=bbox)
     return gdf  # 17.81311080, 40.13400343 to 34.04314040, 65.95085873
+
+
+def load_tesselated_oilfields(
+    pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_55_92_53_selected_v2/James/edk_out/derived/oilfield-tesselation/OGIM-fields-tesselation.gpkg",
+):
+    gdf = gpd.read_file(pth, columns=["OGIM_ID", "NAME", "COUNTRY", "AREA_KM2_2"])
+    return gdf

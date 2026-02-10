@@ -34,6 +34,19 @@ def load_flares_by_country(
     )
 
 
+def load_flares_by_field(
+    pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/shp/edk_out/flares_by_field.csv",
+):
+    """MSAT obs only"""
+    gdf = (
+        pd.read_csv(pth, index_col="OGIM_ID")
+        .dropna(subset="Avg_temp.,_K_mean")
+        .drop(columns="Unnamed: 0")
+    )
+    gdf_fields = load_ogim_fields().set_index("OGIM_ID")[["NAME"]]
+    return gdf.merge(gdf_fields, left_index=True, right_index=True, how="left")
+
+
 def load_flares_by_complete_country(
     pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/shp/edk_out/flares_by_country.csv",
 ):

@@ -11,9 +11,10 @@ from rasterstats import zonal_stats
 
 parent = str(Path.cwd().parent)
 sys.path.insert(0, str(Path.cwd()))
+import shutil
+
 import buffer_analysis_functions as f
 from kludge_ong import kludge_ong
-import shutil
 
 """Compute zonal stats on MSAT emissions based on countries and buffers around flares"""
 
@@ -21,6 +22,7 @@ import shutil
 outdir = Path("/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/v3")
 
 COUNTRY_MASK = "plume"
+region = "country"  # "country" or "field"
 
 james_inputs = {
     "Zagros": {
@@ -58,9 +60,18 @@ buffers = [1, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 24, 28, 32]  # km
 
 
 ## Derived
-outdir_zstats_country = outdir / "zstats" / "country"
-outdir_zstats_flares = outdir / "zstats" / "flares"
-outdir_zstats_country.mkdir(parents=True, exist_ok=True)
+if region == "country":
+    outdir_zstats_region = outdir / "zstats" / "country"
+    outdir_zstats_flares = outdir / "zstats" / "flares"
+    region_var = "NAME"
+elif region == "field":
+    outdir_zstats_region = outdir / "zstats" / "field"
+    outdir_zstats_flares = outdir / "zstats" / "fieldxflares"
+    region_var = "OGIM_ID"
+else:
+    raise ValueError("Invalid region specified")
+
+outdir_zstats_region.mkdir(parents=True, exist_ok=True)
 outdir_zstats_flares.mkdir(parents=True, exist_ok=True)
 
 if __name__ == "__main__":
@@ -102,29 +113,35 @@ if __name__ == "__main__":
         "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/v3/3regions_flux_lower.vrt": "sum",
         "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/v3/3regions_flux_upper.vrt": "sum",
     }
-    countries = f.load_countries(use_mask=COUNTRY_MASK)
+    if region == "country":
+        regions = f.load_countries(use_mask=COUNTRY_MASK)
+    elif region == "field":
+        regions = f.load_tesselated_oilfields()
+
     for raster_pth in rasters.keys():
         raster = rxr.open_rasterio(raster_pth)
         zs = zonal_stats(
-            countries,
+            regions,
             raster_pth,
             stats=["mean", "sum", "count"],
             nodata=None,
             geojson_out=False,
             raster_out=False,
+            all_touched=False,  # false by default
         )
-        gdf_out = countries.join(pd.DataFrame(zs).dropna(), how="inner")
+        gdf_out = regions.join(pd.DataFrame(zs).dropna(), how="inner")
 
         # write out to outdir_zstats_country
-        outpath = outdir_zstats_country / (Path(raster_pth).stem + "_by_country.gpkg")
+        outpath = outdir_zstats_region / (Path(raster_pth).stem + "_by_country.gpkg")
         gdf_out.to_file(outpath, driver="GPKG")
 
         # write out as csv
-        outpath_csv = outdir_zstats_country / (Path(raster_pth).stem + "_by_country.csv")
+        outpath_csv = outdir_zstats_region / (Path(raster_pth).stem + "_by_country.csv")
         gdf_out.drop(columns="geometry").to_csv(outpath_csv, index=False)
 
     # Now, as a workaround for uncertainty estimate on ONG data:
     # compute ONG: total flex ratio, and multiply it by both low and high uncertainty estimates
+    # Note: this is invalid, because it assumes it is probable all cells can hit the lower high uncertainty limit at once
     ong = rxr.open_rasterio(list(rasters.keys())[1])
     flux = rxr.open_rasterio(list(rasters.keys())[0])
     flux_lower = rxr.open_rasterio(list(rasters.keys())[2])
@@ -137,24 +154,28 @@ if __name__ == "__main__":
     ong_lower.name = "ONG_lower"
     ong_upper.name = "ONG_upper"
 
-    ong_lower.rio.to_raster("/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/v3/3regions_ONG_lower.tif")
-    ong_upper.to_netcdf("/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/v3/3regions_ONG_upper.nc")
+    ong_lower.rio.to_raster(
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/v3/3regions_ONG_lower.tif"
+    )
+    ong_upper.to_netcdf(
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/v3/3regions_ONG_upper.nc"
+    )
 
     ## Now load each output csv and merge on NAME to make a summary. keep the stat indicated
     # in `rasters` and replace with stem of file.
 
     summary = None
     for raster_pth, stat in rasters.items():
-        outpath_csv = outdir_zstats_country / (Path(raster_pth).stem + "_by_country.csv")
+        outpath_csv = outdir_zstats_region / (Path(raster_pth).stem + "_by_country.csv")
         df = pd.read_csv(outpath_csv)
-        df = df[["NAME", stat]].rename(
+        df = df[[region_var, stat]].rename(
             columns={stat: Path(raster_pth).stem.replace("3regions_", "")}
         )
 
         if summary is None:
             summary = df
         else:
-            summary = summary.merge(df, on="NAME", how="outer")
+            summary = summary.merge(df, on=region_var, how="outer")
 
     # Compute ONG fraction as 3regions_ONG / 3regions_flux
     # summary["ONG_fraction"] = (summary["ONG"] / summary["flux"]).replace([np.inf, -np.inf], np.nan)
@@ -162,7 +183,7 @@ if __name__ == "__main__":
 
     # Write out
 
-    summary.to_csv(outdir_zstats_country / "3regions_summary.csv")
+    summary.to_csv(outdir_zstats_region / "3regions_summary.csv")
 
     ##############################
     # 4) Prep outlines
@@ -172,8 +193,8 @@ if __name__ == "__main__":
         outdir
         / "3regions_ONG.vrt"
     )
-    gdf_countryxobservations = f.valid_data_outline(raster)
-    gdf_countryxobservations.to_file(outdir / "3regions_outline.gpkg")
+    gdf_countryxobservations = f.valid_data_outline(raster) # actually country outline x obs
+    # gdf_countryxobservations.to_file(outdir / "3regions_outline.gpkg")
 
     ##############################
     # 5) Buffer analysis: by flare
@@ -191,7 +212,10 @@ if __name__ == "__main__":
         ],
         # "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_scripted/3regions_O_ONG_f.vrt": "mean",
     }
-    countries = f.load_countries(use_mask=COUNTRY_MASK)  # , bbox=(40, 17, 66, 34))
+    if region == "country":
+        regions = f.load_countries(use_mask=COUNTRY_MASK)  # , bbox=(40, 17, 66, 34))
+    elif region == "field":
+        regions = f.load_tesselated_oilfields()
     viirs = f.load_viirs()
 
     agg_map = f.agg_map.copy()
@@ -214,7 +238,7 @@ if __name__ == "__main__":
                 dissolve=True,
             )
             countriesXbuffers = gpd.overlay(
-                countries.explode(ignore_index=True, index_parts=False),
+                regions.explode(ignore_index=True, index_parts=False),
                 gdf_buff,
                 how="intersection",
             )
@@ -237,7 +261,7 @@ if __name__ == "__main__":
             merged["area_buffer_km2"] = (
                 merged.clip(gdf_countryxobservations).to_crs(f.equal_area_proj).area / 1e6
             )
-            df_summary = merged.groupby(["NAME", "buffer"], as_index=False).agg(agg_map)
+            df_summary = merged.groupby([region_var, "buffer"], as_index=False).agg(agg_map)
 
             if summary is None:
                 summary = df_summary
@@ -268,7 +292,9 @@ if __name__ == "__main__":
             # Handle division by zero
             summary[flux_rate_col] = summary[flux_rate_col].replace([np.inf, -np.inf], np.nan)
 
-        summary.set_index(["NAME", "buffer"]).to_csv(outdir_zstats_flares / f"3regions_{var}.csv")
+        summary.set_index([region_var, "buffer"]).to_csv(
+            outdir_zstats_flares / f"3regions_{var}.csv"
+        )
 
     pass
     # Load and merge all CSVs in outdir_zstats_flares
@@ -282,7 +308,7 @@ if __name__ == "__main__":
             summary_all = df
         else:
             summary_all = summary_all.merge(
-                df, on=["NAME", "buffer"], how="outer", suffixes=("", "_dup")
+                df, on=[region_var, "buffer"], how="outer", suffixes=("", "_dup")
             )
 
     # Remove duplicate columns

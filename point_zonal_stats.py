@@ -20,15 +20,14 @@ points_path = (
     viirs_analysis_dir / "VIIRS_Global_flaring_d.7_slope_0.029353_2024_v20240730_web_IDmatch.gpkg"
 )
 
-country_field = "NAME"
-
 ## Global analysis by country
-polygons_path = (
-    # "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/common/country_intersect_observations.gpkg"
-    "/Volumes/thebe/Other/GIS_data/Natural_Earth/packages/Natural_Earth_quick_start/10m_cultural/ne_10m_admin_0_countries.shp"
-)
-output_path = viirs_analysis_dir / "edk_out/flares_by_country.gpkg"
-
+# polygons_path = (
+#     # "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/common/country_intersect_observations.gpkg"
+#     "/Volumes/thebe/Other/GIS_data/Natural_Earth/packages/Natural_Earth_quick_start/10m_cultural/ne_10m_admin_0_countries.shp"
+# )
+# output_path = viirs_analysis_dir / "edk_out/flares_by_country.gpkg"
+# country_field = "NAME"
+# additional_fields=[]
 
 ## Regional analysis, three domains
 # polygons_path = (
@@ -37,7 +36,16 @@ output_path = viirs_analysis_dir / "edk_out/flares_by_country.gpkg"
 #     / "3regions_outline_intersect_countries.gpkg"
 # )
 # output_path =viirs_analysis_dir / "edk_out/flares_by_country_3regions.gpkg"
+# country_field = "NAME"
+# additional_fields = []
 
+## Regional oilfield analysis, three domains
+polygons_path = Path(
+    "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_55_92_53_selected_v2/James/edk_out/derived/oilfield-tesselation/OGIM-fields-tesselation.gpkg"
+)
+output_path = viirs_analysis_dir / "edk_out/flares_by_field.gpkg"  # Zagros only
+country_field = "OGIM_ID"
+additional_fields = ["COUNTRY", "AREA_KM2_2"]
 # Configuration
 agg_map = {
     "Detection freq. 2024": ["mean", "wt_avg"],
@@ -47,7 +55,9 @@ agg_map = {
 
 # Load both layers
 points = gpd.read_file(points_path)
-polygons = gpd.read_file(polygons_path, columns=country_field)
+polygons = gpd.read_file(polygons_path, columns=country_field).loc[
+    :, [country_field] + ["geometry"] + additional_fields
+]
 
 # Add area attribute to polygons using equal area projection
 polygons_ea = polygons.to_crs(equal_area_proj)
@@ -62,6 +72,11 @@ if points.crs != polygons.crs:
 
 # Spatial join: assign each point to its containing polygon
 joined = gpd.sjoin(points, polygons, how="inner", predicate="within")
+if len(joined.index.unique()) < len(points):
+    print(
+        f"⚠️ Warning: Only {len(joined.index.unique())} out of {len(points)} global points were assigned to polygons due to overlaps."
+    )
+    joined = joined[~joined.index.duplicated(keep="first")]
 
 
 # Function for aggregation
@@ -110,7 +125,9 @@ else:
     summary = summary.rename(columns=rename_dict)
 
 # Merge the summed values back to the polygon layer
-result = polygons[[country_field, "area_km2", "geometry"]].merge(summary, on=country_field, how="left")
+result = polygons[[country_field, "area_km2", "geometry"] + additional_fields].merge(
+    summary, on=country_field, how="left"
+)
 
 print(result.sort_values("BCM_2024_sum", ascending=False).loc[:5, [country_field, "BCM_2024_sum"]])
 
