@@ -93,7 +93,9 @@ def load_ogim_fields(
     observed_only=False,
 ):
     gdf = gpd.read_file(pth, layer=layer)
-    gdf.query("OGIM_ID != 2014447", inplace=True)  # drop duplicated overlapping field JABAL FAUQI (others exist in Gulf countries TBD)
+    gdf.query(
+        "OGIM_ID != 2014447", inplace=True
+    )  # drop duplicated overlapping field JABAL FAUQI (others exist in Gulf countries TBD)
     if observed_only == True:
         mask = load_outline()
         gdf = gpd.clip(gdf, mask)
@@ -273,6 +275,7 @@ def load_viirs_country_time_series(
             "Avg_temp_K": "mean",
             "Latitude": "count",  # from VIIRS, just use to count within aggregation boundary
             "COUNTRY": "first",  # from OGIM
+            "NAME": "first",  # from OGIM
         }
         agg_cols = {col: agg_map[col] for col in agg_map if col in df.columns}
         df_agg = df.groupby([grouping_col, "year"]).agg(agg_cols).reset_index()
