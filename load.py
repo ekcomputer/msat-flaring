@@ -93,6 +93,7 @@ def load_ogim_fields(
     observed_only=False,
 ):
     gdf = gpd.read_file(pth, layer=layer)
+    gdf.query("OGIM_ID != 2014447", inplace=True)  # drop duplicated overlapping field JABAL FAUQI (others exist in Gulf countries TBD)
     if observed_only == True:
         mask = load_outline()
         gdf = gpd.clip(gdf, mask)

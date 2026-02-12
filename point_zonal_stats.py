@@ -26,7 +26,7 @@ points_path = (
 #     "/Volumes/thebe/Other/GIS_data/Natural_Earth/packages/Natural_Earth_quick_start/10m_cultural/ne_10m_admin_0_countries.shp"
 # )
 # output_path = viirs_analysis_dir / "edk_out/flares_by_country.gpkg"
-# country_field = "NAME"
+# region_field = "NAME"
 # additional_fields=[]
 
 ## Regional analysis, three domains
@@ -35,15 +35,15 @@ points_path = (
 #     analysis_dir
 #     / "3regions_outline_intersect_countries.gpkg"
 # )
-# output_path =viirs_analysis_dir / "edk_out/flares_by_country_3regions.gpkg"
-# country_field = "NAME"
+# output_path = viirs_analysis_dir / "edk_out/flares_by_country_3regions.gpkg"
+# region_field = "NAME"
 # additional_fields = []
 
 ## Regional oilfield analysis, three domains
 polygons_path = Path(
     "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/combined_55_92_53_selected_v2/James/edk_out/derived/oilfield-tesselation/OGIM-fields-tesselation.gpkg"
 )
-output_path = viirs_analysis_dir / "edk_out/flares_by_field.gpkg"  # Zagros only
+output_path = viirs_analysis_dir / "edk_out/flares_by_field.gpkg"
 region_field = "OGIM_ID"
 additional_fields = ["COUNTRY", "AREA_KM2"]
 
@@ -64,7 +64,7 @@ polygons = gpd.read_file(polygons_path, columns=region_field).loc[
 polygons_ea = polygons.to_crs(equal_area_proj)
 polygons["area_km2"] = polygons_ea.geometry.area / 1e6
 
-# Dissolve polygons by country_field (in case countries are in multiple features, as is in the case of my regional analysis)
+# Dissolve polygons by region_field (in case countries are in multiple features, as is in the case of my regional analysis)
 polygons = polygons.dissolve(by=region_field).reset_index()
 
 # Ensure both layers use the same CRS
@@ -133,7 +133,9 @@ result = polygons[[region_field, "area_km2", "geometry"] + additional_fields].me
 print(result.sort_values("BCM_2024_sum", ascending=False).loc[:5, [region_field, "BCM_2024_sum"]])
 
 # Write out result (with and w/o geometry preserved)
-result.rename(columns={"AREA_KM2": "AREA_KM2_2"}, inplace=True)  # Avoid duplicate column name error when writing to GPKG
+result.rename(
+    columns={"AREA_KM2": "AREA_KM2_2"}, inplace=True
+)  # Avoid duplicate column name error when writing to GPKG
 result.to_file(output_path, driver="GPKG")
 result.drop(columns="geometry").to_csv(output_path._str.replace(".gpkg", ".csv"))
 print(f"✅ Saved: {output_path}")
