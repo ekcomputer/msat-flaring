@@ -50,3 +50,7 @@ def kboe2gj(kboe):
     See https://www.bp.com/content/dam/bp/business-sites/en/global/corporate/pdfs/energy-economics/statistical-review/bp-stats-review-2022-approximate-conversion-factors.pdf
     """
     return kboe * 6.119 * 1e3
+
+
+if __name__ == "__main__":
+    print(mt_yr2kg_hr(bcm2mt(0.30, 0.8)))
