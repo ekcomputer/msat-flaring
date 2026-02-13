@@ -52,5 +52,18 @@ def kboe2gj(kboe):
     return kboe * 6.119 * 1e3
 
 
+def mmscmd2kg_hr(mmscmd, ch4_frac=1):
+    """
+    million metric standard cubic meters per day (mmscmd) to kg / hr
+
+    Equates to 29870.32 * ch4_fraction
+    """
+    return bcm2mt(mmscmd / 1e3, ch4_frac) / 24 * 1e9
+
+
 if __name__ == "__main__":
-    print(mt_yr2kg_hr(bcm2mt(0.30, 0.8)))
+    # print(mt_yr2kg_hr(bcm2mt(0.13, 0.8)))
+
+    # Units
+    # print(mmscmd2kg_hr(0.008, ch4_frac=1))
+    print(mmscmd2kg_hr(0.3, ch4_frac=0.8))
