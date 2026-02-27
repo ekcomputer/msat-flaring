@@ -8,7 +8,8 @@ def mt_yr2kg_hr(mt_yr):
 
 
 def bcm2mt(bcm, ch4_frac=1):
-    """BCF to megatonnes
+    """BCM to megatonnes (Tg)
+    Same as m3 to kg natural gas
     Conversion factor is 0.7168945 * ch4_frac
     """
     return bcm * 35.3146667 * 1000000 * 20.3 / 1000 / 1000000 * ch4_frac
@@ -66,4 +67,14 @@ if __name__ == "__main__":
 
     # Units
     # print(mmscmd2kg_hr(0.008, ch4_frac=1))
-    print(mmscmd2kg_hr(0.3, ch4_frac=0.8))
+    # print(mmscmd2kg_hr(0.3, ch4_frac=0.8))
+
+    # Units: m3 to kg natural gas (gas/hr req for 1 kW)
+    # print(bcm2mt(0.210))
+    # print(bcm2mt(200_000))
+
+    # Units BCM / yr to tonnes / hr
+    # Largest flare in world (Iraq)
+    print(bcm2mt(1.64) / 365.25 / 24 * 1e6)
+    # largest MSAT detected BCM
+    print(bcm2mt(0.37, 0.8) / 365.25 / 24 * 1e6)
