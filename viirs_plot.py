@@ -1,0 +1,297 @@
+import os
+import sys
+
+import matplotlib.dates as mdates
+import matplotlib.lines as mlines
+import matplotlib.patches as mpatches
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+sys.path.insert(0, os.path.dirname(__file__))
+from units import mmscmd2kg_hr
+
+FILL = 999999  # sentinel passed to na_values at read time
+
+# ── Cloud-status colours (blue=clear, red=cloudy, grey=no data, green=sunlit) ──
+CLOUD_COLORS = {
+    "clear": "#1f77b4",
+    "cloudy": "#d62728",
+    "no cloud data": "#888888",
+    "sunlit": "#2ca02c",
+}
+CLOUD_ORDER = ["clear", "cloudy", "no cloud data", "sunlit"]  # first goes on top
+
+# ── Detection-type markers (marker, scatter s, linewidths) ──────────────────
+#   "detection"       → filled dot
+#   "detection, no T" → thin vertical bar (taller)
+#   "no detection"    → thin vertical bar (shorter, rug only)
+# marker, size, line width
+DET_STYLE = {
+    "detection": ("o", 14, 0.0),
+    "detection, no T": ("|", 12, 0.6),
+    "no detection": ("|", 28, 0.6),
+}
+DET_ZORDER = {"detection": 3, "detection, no T": 2, "no detection": 1}
+
+
+# ── Classification helpers ──────────────────────────────────────────────────
+
+
+def _classify(df):
+    """Add cloud_status and detection_type columns (values already NaN-masked)."""
+    df = df.copy()
+
+    # Cloud status: priority sunlit > no cloud data > cloudy > clear
+    cs = pd.Series("clear", index=df.index, dtype=object)
+    cs[df["Cloud_Mask"] > 0] = "cloudy"
+    cs[df["Cloud_Mask"].isna()] = "no cloud data"
+    cs[df["Sunlit"] == 1] = "sunlit"
+    df["cloud_status"] = cs
+
+    # Detection type
+    no_det = df["Rad_M10"].isna()
+    det_no_temp = df["Rad_M10"].notna() & df["Temp_BB"].isna()
+    df["detection_type"] = np.where(
+        no_det,
+        "no detection",
+        np.where(det_no_temp, "detection, no T", "detection"),
+    )
+    return df
+
+
+def _build_title(df, iso=None, flare_type=None, category=None):
+    lat = df["Lat_GMTCO"].median()
+    lon = df["Lon_GMTCO"].median()
+    site_id = int(df["flare_id"].iloc[0])
+    sats = " & ".join(sorted(df["Satellite"].dropna().unique()))
+
+    parts = []
+    if iso:
+        parts.append(f"ISO: {iso}")
+    parts += [f"Lat: {lat:.4f}", f"Lon: {lon:.4f}"]
+    if flare_type:
+        parts.append(f"Type: {flare_type}")
+    if category:
+        parts.append(f"Category: {category}")
+    parts += [f"Satellites: {sats}", f"ID: {site_id}"]
+    return "  ".join(parts)
+
+
+# ── Core scatter helper ─────────────────────────────────────────────────────
+
+
+def _scatter(ax, dates, values, cloud_status, detection_type, det_types, marker_override=None):
+    """Plot dates vs values split by cloud status × detection type."""
+    for det in det_types:
+        marker, ms, lw = DET_STYLE[det]
+        if marker_override is not None:
+            marker = marker_override
+        for cs in reversed(CLOUD_ORDER):
+            mask = (cloud_status == cs) & (detection_type == det)
+            if not mask.any():
+                continue
+            ax.scatter(
+                dates[mask],
+                values[mask],
+                c=CLOUD_COLORS[cs],
+                marker=marker,
+                s=ms,
+                linewidths=lw,
+                zorder=DET_ZORDER[det],
+                rasterized=True,
+            )
+
+
+# ── Main plotting function ──────────────────────────────────────────────────
+
+
+def plot_vnf_timeseries(
+    csv_path,
+    start_date=None,
+    end_date=None,
+    ch4_frac=1.0,
+    iso=None,
+    flare_type=None,
+    category=None,
+    figsize=(14, 10),
+):
+    """
+    Load a VNF multi-year site CSV and plot three time-series panels:
+    Radiance M10 / Temperature (with pass rug) / Flared Gas Flow Rate (kg/hr).
+
+    Parameters
+    ----------
+    csv_path : str
+        Path to the site CSV file.
+    start_date : str or None
+        ISO date string, e.g. "2020-01-01". Inclusive.
+    end_date : str or None
+        ISO date string, e.g. "2023-12-31". Inclusive.
+    ch4_frac : float
+        Methane fraction for mmscmd → kg/hr conversion (default 1.0).
+    iso : str or None
+        Country ISO code for the title, e.g. "IRN".
+    flare_type : str or None
+        Flare type for the title, e.g. "Upstream Flare".
+    category : str or None
+        Category for the title, e.g. "oil".
+    figsize : tuple
+        Figure size passed to plt.subplots.
+
+    Returns
+    -------
+    fig, axes : Figure and array of 3 Axes [rad, temp, flow].
+    """
+    df = pd.read_csv(csv_path, parse_dates=["Date_Mscan"], na_values=FILL)
+
+    if start_date is not None:
+        df = df[df["Date_Mscan"] >= pd.Timestamp(start_date)]
+    if end_date is not None:
+        df = df[df["Date_Mscan"] <= pd.Timestamp(end_date)]
+
+    if df.empty:
+        raise ValueError("No data in the requested date range.")
+
+    df = _classify(df)
+    dates = df["Date_Mscan"]
+    cs = df["cloud_status"]
+    dt = df["detection_type"]
+    flow_thr = mmscmd2kg_hr(df["Flow_Rate"], ch4_frac=ch4_frac) / 1000
+
+    fig, axes = plt.subplots(
+        3,
+        1,
+        figsize=figsize,
+        sharex=True,
+        gridspec_kw={"hspace": 0.06},
+    )
+    ax_rad, ax_temp, ax_flow = axes
+
+    # ── Panel 1: Radiance M10 ────────────────────────────────────────────
+    _scatter(ax_rad, dates, df["Rad_M10"], cs, dt, ["detection", "detection, no T"])
+    ax_rad.set_ylabel("Radiance M10\n(W/m²/sr/µm)")
+    ax_rad.set_ylim(bottom=0)
+
+    # ── Panel 2: Temperature + rug ───────────────────────────────────────
+    _scatter(ax_temp, dates, df["Temp_BB"], cs, dt, ["detection", "detection, no T"])
+
+    tavg = df["Temp_BB"].mean()
+    ax_temp.axhline(tavg, color="black", linestyle="--", linewidth=0.8, zorder=5)
+
+    # Rug: all observations placed below the temperature scatter data
+    temp_valid = df["Temp_BB"].dropna()
+    if not temp_valid.empty:
+        span = temp_valid.max() - temp_valid.min()
+        rug_y = temp_valid.min() - span * 0.22
+    else:
+        rug_y = 500.0
+
+    _scatter(
+        ax_temp,
+        dates,
+        pd.Series(rug_y, index=df.index),
+        cs,
+        dt,
+        ["no detection"],
+        marker_override="|",
+    )
+
+    _scatter(
+        ax_temp,
+        dates,
+        pd.Series(rug_y + 150, index=df.index),
+        cs,
+        dt,
+        ["detection, no T"],
+        marker_override="|",
+    )
+
+    ax_temp.set_ylabel("Temperature (K)")
+    ax_temp.set_ylim(bottom=rug_y - 60)
+
+    # ── Panel 3: Flow Rate ───────────────────────────────────────────────
+    _scatter(ax_flow, dates, flow_thr, cs, dt, ["detection", "detection, no T"])
+    ax_flow.set_ylabel("Flared Gas Flow Rate\n(tonnes/hr)")
+    ax_flow.set_ylim(bottom=0)
+    ax_flow.set_xlabel("Date")
+
+    # ── Shared axes styling ──────────────────────────────────────────────
+    for ax in axes:
+        ax.tick_params(axis="x", which="both", labelbottom=False)
+        ax.grid(True, alpha=0.25, linewidth=0.5)
+    axes[-1].tick_params(axis="x", labelbottom=True)
+    if start_date is not None:
+        axes[-1].xaxis.set_major_formatter(mdates.DateFormatter("%m-%y"))
+        axes[-1].xaxis.set_major_locator(mdates.MonthLocator())
+        axes[-1].xaxis.set_minor_locator(mdates.DayLocator(interval=5))
+    else:
+        axes[-1].xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+        axes[-1].xaxis.set_major_locator(mdates.YearLocator())
+        axes[-1].xaxis.set_minor_locator(mdates.MonthLocator())
+
+    # ── Legend – two rows at top ─────────────────────────────────────────
+    # Row 1: cloud-status colour swatches
+    cs_handles = [mpatches.Patch(color=CLOUD_COLORS[c], label=c) for c in CLOUD_ORDER]
+    # Row 2: detection-type markers (black) + Tavg dashed line
+    det_handles = [
+        mlines.Line2D(
+            [],
+            [],
+            color="black",
+            marker=m,
+            markersize=5,
+            linewidth=0,
+            markeredgewidth=0.8,
+            label=lbl,
+        )
+        for lbl, (m, _, _) in DET_STYLE.items()
+    ] + [
+        mlines.Line2D(
+            [], [], color="black", linestyle="--", linewidth=0.8, label=f"Tavg = {tavg:.1f}K"
+        ),
+    ]
+
+    leg1 = fig.legend(
+        handles=cs_handles,
+        loc="upper center",
+        ncol=len(cs_handles),
+        frameon=False,
+        fontsize=14,
+        bbox_to_anchor=(0.5, 1.005),
+    )
+    fig.add_artist(leg1)
+    fig.legend(
+        handles=det_handles,
+        loc="upper center",
+        ncol=len(det_handles),
+        frameon=False,
+        fontsize=14,
+        bbox_to_anchor=(0.5, 0.972),
+    )
+
+    # ── Title (left-aligned, above legend) ──────────────────────────────
+    title = _build_title(df, iso=iso, flare_type=flare_type, category=category)
+    fig.suptitle(title, fontsize=16, x=0.01, ha="left", y=0.91)
+
+    # fig.subplots_adjust(top=0.88, bottom=0.08, left=0.09, right=0.97, hspace=0.06)
+    return fig, axes
+
+
+if __name__ == "__main__":
+    CSV = (
+        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/"
+        "Mines_EOG/VNG/timeseries/site_11439_multiyear_vnf_series.csv"
+    )
+    fig, axes = plot_vnf_timeseries(
+        CSV,
+        start_date="2024-01-01",
+        end_date="2025-06-30",
+    )
+
+    fig, axes = plot_vnf_timeseries(
+        CSV,
+        start_date="2024-05-24",
+        end_date="2024-10-24",
+    )
+    plt.show()
