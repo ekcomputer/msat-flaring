@@ -9,8 +9,8 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(__file__))
+from load import load_edited_plume_origins
 from units import mmscmd2kg_hr
-import glob
 
 FILL = 999999  # sentinel passed to na_values at read time
 
@@ -116,6 +116,10 @@ def plot_vnf_timeseries(
     flare_type=None,
     category=None,
     figsize=(14, 10),
+    plume_date=None,
+    plume_flux=None,
+    plume_low=None,
+    plume_high=None,
 ):
     """
     Load a VNF multi-year site CSV and plot three time-series panels:
@@ -139,6 +143,15 @@ def plot_vnf_timeseries(
         Category for the title, e.g. "oil".
     figsize : tuple
         Figure size passed to plt.subplots.
+    plume_date : array-like of datetime.datetime or None
+        Observation dates for plume detections to overlay on the flow panel.
+    plume_flux : array-like or None
+        Plume flux values (same units as flow rate panel, tonnes/hr) to overlay.
+    plume_low : array-like or None
+        Lower bound of plume flux (same units). If provided together with
+        plume_high, error bars are drawn on the flow panel.
+    plume_high : array-like or None
+        Upper bound of plume flux (same units).
 
     Returns
     -------
@@ -213,6 +226,37 @@ def plot_vnf_timeseries(
 
     # ── Panel 3: Flow Rate ───────────────────────────────────────────────
     _scatter(ax_flow, dates, flow_thr, cs, dt, ["detection", "detection, no T"])
+
+    if plume_date is not None and plume_flux is not None:
+        p_dates = np.asarray(plume_date, dtype="datetime64[ns]")
+        p_flux = np.asarray(plume_flux, dtype=float)
+        if plume_low is not None and plume_high is not None:
+            p_lo = np.asarray(plume_low, dtype=float)
+            p_hi = np.asarray(plume_high, dtype=float)
+            yerr = [p_flux - p_lo, p_hi - p_flux]
+            ax_flow.errorbar(
+                p_dates,
+                p_flux,
+                yerr=yerr,
+                fmt="D",
+                color="darkorange",
+                markersize=5,
+                linewidth=1.2,
+                capsize=3,
+                zorder=10,
+                label="MSAT plume",
+            )
+        else:
+            ax_flow.scatter(
+                p_dates,
+                p_flux,
+                marker="D",
+                color="darkorange",
+                s=20,
+                zorder=10,
+                label="MSAT plume",
+            )
+
     ax_flow.set_ylabel("Flared Gas Flow Rate\n(tonnes/hr)")
     ax_flow.set_ylim(bottom=0)
     ax_flow.set_xlabel("Date")
@@ -234,7 +278,7 @@ def plot_vnf_timeseries(
     # ── Legend – two rows at top ─────────────────────────────────────────
     # Row 1: cloud-status colour swatches
     cs_handles = [mpatches.Patch(color=CLOUD_COLORS[c], label=c) for c in CLOUD_ORDER]
-    # Row 2: detection-type markers (black) + Tavg dashed line
+    # Row 2: detection-type markers (black) + Tavg dashed line + optional plume marker
     det_handles = [
         mlines.Line2D(
             [],
@@ -252,6 +296,18 @@ def plot_vnf_timeseries(
             [], [], color="black", linestyle="--", linewidth=0.8, label=f"Tavg = {tavg:.1f}K"
         ),
     ]
+    if plume_date is not None and plume_flux is not None:
+        det_handles.append(
+            mlines.Line2D(
+                [],
+                [],
+                color="darkorange",
+                marker="D",
+                markersize=5,
+                linewidth=0.8,
+                label="MSAT plume",
+            )
+        )
 
     leg1 = fig.legend(
         handles=cs_handles,
@@ -280,46 +336,63 @@ def plot_vnf_timeseries(
 
 
 if __name__ == "__main__":
-
-    # # Testing
-    # CSV = (
-    #     "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/"
-    #     "Mines_EOG/VNG/timeseries/site_11439_multiyear_vnf_series.csv"
-    # )
-    # fig, axes = plot_vnf_timeseries(
-    #     CSV,
-    #     start_date="2024-01-01",
-    #     end_date="2025-06-30",
-    # )
-
-    # fig, axes = plot_vnf_timeseries(
-    #     CSV,
-    #     start_date="2024-05-24",
-    #     end_date="2024-10-24",
-    # )
-    # plt.show()
-
-    ## Run over directory
     input_dir = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VNG/timeseries/scraped"
     output_dir = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VNG/timeseries/scraped/edk_plots"
-    start_date="2024-09-01"
-    end_date="2025-06-30"
+    start_date = "2024-09-01"
+    end_date = "2025-06-30"
 
     os.makedirs(output_dir, exist_ok=True)
 
-    for csv_file in glob.glob(os.path.join(input_dir, "*.csv")):
-        filename = os.path.basename(csv_file)
-        stem = os.path.splitext(filename)[0]
+    plumes_df = load_edited_plume_origins()
+
+    # units
+    plumes_df["flux_lo"] = np.maximum(plumes_df["flux_lo"], 0)
+    plumes_df["flux_lo"] = plumes_df["flux_lo"] / 1000
+    plumes_df["flux"] = plumes_df["flux"] / 1000
+    plumes_df["flux_hi"] = plumes_df["flux_hi"] / 1000
+
+    # Collect unique IDMYCs from both manual columns, ignoring NaN
+    idmyc1 = plumes_df["IDMYC_manual"].dropna().unique().tolist()
+    idmyc2 = plumes_df["IDMYC2_manual"].dropna().unique().tolist()
+    all_idmycs = sorted(set(idmyc1 + idmyc2))
+
+    for IDMYC in all_idmycs:
+        stem = f"site_{int(IDMYC)}_multiyear_vnf_series"
+        csv_file = os.path.join(input_dir, f"{stem}.csv")
         output_path = os.path.join(output_dir, f"{stem}_{start_date}_{end_date}.png")
-        
+
+        if not os.path.exists(csv_file):
+            print(f"CSV not found, skipping: {csv_file}")
+            continue
+
+        # Gather all plume rows associated with this IDMYC (from either column)
+        mask = (plumes_df["IDMYC_manual"] == IDMYC) | (plumes_df["IDMYC2_manual"] == IDMYC)
+        site_plumes = plumes_df[mask].dropna(subset=["datetime", "flux"])
+
+        if site_plumes.empty:
+            plume_args = {}
+        else:
+            plume_args = dict(
+                plume_date=site_plumes["datetime"].tolist(),
+                plume_flux=site_plumes["flux"].tolist(),
+                plume_low=site_plumes["flux_lo"].tolist()
+                if "flux_lo" in site_plumes.columns
+                else None,
+                plume_high=site_plumes["flux_hi"].tolist()
+                if "flux_hi" in site_plumes.columns
+                else None,
+            )
+
         try:
-            fig, axes = plot_vnf_timeseries(csv_file,
-                                    start_date=start_date,
-                                    end_date=end_date,
-                                )
+            fig, axes = plot_vnf_timeseries(
+                csv_file,
+                start_date=start_date,
+                end_date=end_date,
+                ch4_frac=0.8,
+                **plume_args,
+            )
             fig.savefig(output_path, dpi=400, bbox_inches="tight")
             plt.close(fig)
             print(f"Saved: {output_path}")
         except Exception as e:
-            print(f"Error processing {filename}: {e}")
-
+            print(f"Error processing {stem}: {e}")

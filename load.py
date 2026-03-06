@@ -1,3 +1,5 @@
+import re
+from datetime import datetime
 from pathlib import Path
 
 import geopandas as gpd
@@ -396,7 +398,33 @@ def load_viirs_country_time_series_default(
     return df.sort_index()
 
 
-# load_viirs_country_time_series_default()
+def _parse_msat_filename_date(filename):
+    """Parse datetime from MSAT filename string
+
+    Extracts the date-time stamp from filenames like:
+    MSAT_L4_GrowingBox_c0DA60370_p3827_v00011000_20250614T111226Z_111258Z_pruned
+
+    Returns datetime object from the timestamp (20250614T111226Z)
+    """
+
+    # Match pattern: YYYYMMDDTHHMMSSZ
+    match = re.search(r"(\d{8}T\d{6}Z)", filename)
+    if match:
+        timestamp_str = match.group(1)
+        return datetime.strptime(timestamp_str, "%Y%m%dT%H%M%SZ")
+    return None
+
+
+def load_edited_plume_origins(
+    pth="/Volumes/metis/MSAT/l4_di/data/pruned_merged/origins_t92t55_edited.gpkg",
+    fields=["flux", "flux_lo", "flux_hi", "IDMYC_manual", "IDMYC2_manual"],
+):
+    gdf = gpd.read_file(pth, index_col="id_key")  # [fields]
+    gdf["datetime"] = gdf.file.apply(_parse_msat_filename_date)
+    return gdf
+
+
+# load_edited_plume_origins()
 
 
 def load_iea_emissions(
