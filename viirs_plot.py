@@ -10,6 +10,7 @@ import pandas as pd
 
 sys.path.insert(0, os.path.dirname(__file__))
 from units import mmscmd2kg_hr
+import glob
 
 FILL = 999999  # sentinel passed to na_values at read time
 
@@ -279,19 +280,46 @@ def plot_vnf_timeseries(
 
 
 if __name__ == "__main__":
-    CSV = (
-        "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/"
-        "Mines_EOG/VNG/timeseries/site_11439_multiyear_vnf_series.csv"
-    )
-    fig, axes = plot_vnf_timeseries(
-        CSV,
-        start_date="2024-01-01",
-        end_date="2025-06-30",
-    )
 
-    fig, axes = plot_vnf_timeseries(
-        CSV,
-        start_date="2024-05-24",
-        end_date="2024-10-24",
-    )
-    plt.show()
+    # # Testing
+    # CSV = (
+    #     "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/"
+    #     "Mines_EOG/VNG/timeseries/site_11439_multiyear_vnf_series.csv"
+    # )
+    # fig, axes = plot_vnf_timeseries(
+    #     CSV,
+    #     start_date="2024-01-01",
+    #     end_date="2025-06-30",
+    # )
+
+    # fig, axes = plot_vnf_timeseries(
+    #     CSV,
+    #     start_date="2024-05-24",
+    #     end_date="2024-10-24",
+    # )
+    # plt.show()
+
+    ## Run over directory
+    input_dir = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VNG/timeseries/scraped"
+    output_dir = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VNG/timeseries/scraped/edk_plots"
+    start_date="2024-09-01"
+    end_date="2025-06-30"
+
+    os.makedirs(output_dir, exist_ok=True)
+
+    for csv_file in glob.glob(os.path.join(input_dir, "*.csv")):
+        filename = os.path.basename(csv_file)
+        stem = os.path.splitext(filename)[0]
+        output_path = os.path.join(output_dir, f"{stem}_{start_date}_{end_date}.png")
+        
+        try:
+            fig, axes = plot_vnf_timeseries(csv_file,
+                                    start_date=start_date,
+                                    end_date=end_date,
+                                )
+            fig.savefig(output_path, dpi=400, bbox_inches="tight")
+            plt.close(fig)
+            print(f"Saved: {output_path}")
+        except Exception as e:
+            print(f"Error processing {filename}: {e}")
+
