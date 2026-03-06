@@ -185,7 +185,7 @@ def plot_vnf_timeseries(
     # ── Panel 1: Radiance M10 ────────────────────────────────────────────
     _scatter(ax_rad, dates, df["Rad_M10"], cs, dt, ["detection", "detection, no T"])
     ax_rad.set_ylabel("Radiance M10\n(W/m²/sr/µm)")
-    ax_rad.set_ylim(bottom=0)
+    ax_rad.set_ylim(bottom=0, top=np.nanpercentile(df["Rad_M10"].dropna(), 98) * 1.2)
 
     # ── Panel 2: Temperature + rug ───────────────────────────────────────
     _scatter(ax_temp, dates, df["Temp_BB"], cs, dt, ["detection", "detection, no T"])
@@ -223,14 +223,17 @@ def plot_vnf_timeseries(
 
     ax_temp.set_ylabel("Temperature (K)")
     ax_temp.set_ylim(bottom=rug_y - 60)
+    # ax_temp.set_ylim(top=np.percentile(df["Temp_BB"].dropna(), 98))
 
     # ── Panel 3: Flow Rate ───────────────────────────────────────────────
     _scatter(ax_flow, dates, flow_thr, cs, dt, ["detection", "detection, no T"])
-
+    top_lim = 0  # tmp
     if plume_date is not None and plume_flux is not None:
+        top_lim = np.nanmax(plume_flux)
         p_dates = np.asarray(plume_date, dtype="datetime64[ns]")
         p_flux = np.asarray(plume_flux, dtype=float)
         if plume_low is not None and plume_high is not None:
+            top_lim = np.nanmax(plume_high)
             p_lo = np.asarray(plume_low, dtype=float)
             p_hi = np.asarray(plume_high, dtype=float)
             yerr = [p_flux - p_lo, p_hi - p_flux]
@@ -258,7 +261,7 @@ def plot_vnf_timeseries(
             )
 
     ax_flow.set_ylabel("Flared Gas Flow Rate\n(tonnes/hr)")
-    ax_flow.set_ylim(bottom=0)
+    ax_flow.set_ylim(bottom=0, top=np.max([np.nanpercentile(flow_thr, 98), top_lim]) * 1.2)
     ax_flow.set_xlabel("Date")
 
     # ── Shared axes styling ──────────────────────────────────────────────
@@ -356,6 +359,26 @@ if __name__ == "__main__":
     idmyc2 = plumes_df["IDMYC2_manual"].dropna().unique().tolist()
     all_idmycs = sorted(set(idmyc1 + idmyc2))
 
+    ## Plots for each file in directory, no MSAT
+    # import glob
+    # for csv_file in glob.glob(os.path.join(input_dir, "*.csv")):
+    #     filename = os.path.basename(csv_file)
+    #     stem = os.path.splitext(filename)[0]
+    #     output_path = os.path.join(output_dir, f"{stem}_{start_date}_{end_date}.png")
+
+    #     try:
+    #         fig, axes = plot_vnf_timeseries(
+    #             csv_file,
+    #             start_date=start_date,
+    #             end_date=end_date,
+    #         )
+    #         fig.savefig(output_path, dpi=400, bbox_inches="tight")
+    #         plt.close(fig)
+    #         print(f"Saved: {output_path}")
+    #     except Exception as e:
+    #         print(f"Error processing {filename}: {e}")
+
+    ## Add MSAT plumes
     for IDMYC in all_idmycs:
         stem = f"site_{int(IDMYC)}_multiyear_vnf_series"
         csv_file = os.path.join(input_dir, f"{stem}.csv")
