@@ -10,7 +10,7 @@ import pandas as pd
 import datetime
 
 sys.path.insert(0, os.path.dirname(__file__))
-from load import load_edited_plume_origins
+from load import load_edited_plume_origins, load_comb_msat_imeo_origins
 from units import mmscmd2kg_hr
 
 FILL = 999999  # sentinel passed to na_values at read time
@@ -35,7 +35,9 @@ DET_STYLE = {
     "no detection": (3, 28, 0.6),
 }
 DET_ZORDER = {"detection": 3, "detection, no T": 2, "no detection": 1}
-
+UNIQUE_SATS = ["MSAT", "IMEO"]  # for color-coding plume points
+SAT_COLORS = ["#feb200", "#d36816dd"]
+SAT_COLOR_MAP = dict(zip(UNIQUE_SATS, SAT_COLORS))
 
 # ── Classification helpers ──────────────────────────────────────────────────
 
@@ -121,6 +123,7 @@ def plot_vnf_timeseries(
     plume_flux=None,
     plume_low=None,
     plume_high=None,
+    satellite=None,
 ):
     """
     Load a VNF multi-year site CSV and plot three time-series panels:
@@ -153,6 +156,9 @@ def plot_vnf_timeseries(
         plume_high, error bars are drawn on the flow panel.
     plume_high : array-like or None
         Upper bound of plume flux (same units).
+    satellite : array-like or None
+        Satellite names corresponding to plume detections, for color-coding. If provided,
+        must be same length as plume_date and plume_flux.
 
     Returns
     -------
@@ -242,25 +248,45 @@ def plot_vnf_timeseries(
             top_lim = np.nanmax(plume_high)
             p_lo = np.asarray(plume_low, dtype=float)
             p_hi = np.asarray(plume_high, dtype=float)
-            yerr = [p_flux - p_lo, p_hi - p_flux]
-            ax_flow.errorbar(
-                p_dates,
-                p_flux,
-                yerr=yerr,
-                fmt="D",
-                color="darkorange",
-                markersize=5,
-                linewidth=1.2,
-                capsize=3,
-                zorder=10,
-                label="MSAT plume",
+            yerr = np.array([p_flux - p_lo, p_hi - p_flux])
+            # Color points by satellite
+            satellites = np.asarray(
+                satellite, dtype=object
             )
+            if satellites is not None and len(satellites) == len(p_dates):
+                for sat in UNIQUE_SATS:
+                    idx = satellites == sat
+                    ax_flow.errorbar(
+                        p_dates[idx],
+                        p_flux[idx],
+                        yerr=yerr[:, idx],
+                        fmt="D",
+                        color=SAT_COLOR_MAP[sat],
+                        markersize=5,
+                        linewidth=1.2,
+                        capsize=3,
+                        zorder=10,
+                        # label=f"Plume: {sat}",
+                    )
+            else:
+                ax_flow.errorbar(
+                    p_dates,
+                    p_flux,
+                    yerr=yerr,
+                    fmt="D",
+                    color=SAT_COLORS[0],
+                    markersize=5,
+                    linewidth=1.2,
+                    capsize=3,
+                    zorder=10,
+                    label="MSAT plume",
+                )
         else:
             ax_flow.scatter(
                 p_dates,
                 p_flux,
                 marker="D",
-                color="darkorange",
+                color=SAT_COLORS[0],
                 s=20,
                 zorder=10,
                 label="MSAT plume",
@@ -313,11 +339,22 @@ def plot_vnf_timeseries(
             mlines.Line2D(
                 [],
                 [],
-                color="darkorange",
+                color=SAT_COLORS[0],
                 marker="D",
                 markersize=5,
                 linewidth=0.8,
                 label="MSAT plume",
+            )
+        )
+        det_handles.append(
+            mlines.Line2D(
+                [],
+                [],
+                color=SAT_COLORS[1],
+                marker="D",
+                markersize=5,
+                linewidth=0.8,
+                label="IMEO plume",
             )
         )
 
@@ -342,7 +379,8 @@ def plot_vnf_timeseries(
     # ── Title (left-aligned, above legend) ──────────────────────────────
     title = _build_title(df, iso=iso, flare_type=flare_type, category=category)
     fig.suptitle(title, fontsize=16, x=0.01, ha="left", y=0.91)
-
+    if start_date is not None and end_date is not None:
+        axes[2].set_xlim(pd.Timestamp(start_date), pd.Timestamp(end_date))
     # fig.subplots_adjust(top=0.88, bottom=0.08, left=0.09, right=0.97, hspace=0.06)
     return fig, axes
 
@@ -350,12 +388,17 @@ def plot_vnf_timeseries(
 if __name__ == "__main__":
     input_dir = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VNG/timeseries/scraped"
     output_dir = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VNG/timeseries/scraped/edk_plots"
+
+    # Dates may be overwritten below
     START_DATE = "2024-09-01"
     END_DATE = "2025-06-30"
 
     os.makedirs(output_dir, exist_ok=True)
 
-    plumes_df = load_edited_plume_origins()
+    # plumes_df = load_edited_plume_origins()
+    plumes_df = load_comb_msat_imeo_origins()  # include IMEO
+    # combine all non-msat satellites
+    plumes_df["satellite"] = plumes_df["satellite"].where(plumes_df["satellite"] == "MSAT", "IMEO")
 
     # units
     plumes_df["flux_lo"] = np.maximum(plumes_df["flux_lo"], 0)
@@ -395,12 +438,14 @@ if __name__ == "__main__":
         output_path = os.path.join(output_dir, f"{stem}_{START_DATE}_{END_DATE}.png")
 
         if not os.path.exists(csv_file):
+            # Skip flares with no MSAT detection
             print(f"CSV not found, skipping: {csv_file}")
             continue
 
         # Gather all plume rows associated with this IDMYC (from either column)
         mask = (plumes_df["IDMYC_manual"] == IDMYC) | (plumes_df["IDMYC2_manual"] == IDMYC)
         site_plumes = plumes_df[mask].dropna(subset=["datetime", "flux"])
+        site_plumes_msat = site_plumes[site_plumes["satellite"] == "MSAT"]
 
         if site_plumes.empty:
             plume_args = {}
@@ -414,16 +459,29 @@ if __name__ == "__main__":
                 plume_high=site_plumes["flux_hi"].tolist()
                 if "flux_hi" in site_plumes.columns
                 else None,
+                satellite=site_plumes["satellite"].tolist()
+                if "satellite" in site_plumes.columns
+                else None,
             )
 
         try:
-            # overwrite start/end dates, using MSAT detection dates
+            # overwrite start/end dates, using satellite detection dates
             START_DATE = (site_plumes["datetime"].min() - datetime.timedelta(days=45)).strftime(
                 "%Y-%m-%d"
             )
             END_DATE = (site_plumes["datetime"].max() + datetime.timedelta(days=45)).strftime(
                 "%Y-%m-%d"
             )
+
+            # overwrite start/end dates, using MSAT detection dates
+            # Note: this will throw an error if I ever use flares with no MSAT detections
+            # START_DATE = (
+            #     site_plumes_msat["datetime"].min() - datetime.timedelta(days=45)
+            # ).strftime("%Y-%m-%d")
+            # END_DATE = (site_plumes_msat["datetime"].max() + datetime.timedelta(days=45)).strftime(
+            #     "%Y-%m-%d"
+            # )
+
             output_path = os.path.join(output_dir, f"{stem}_{START_DATE}_{END_DATE}.png")
             fig, axes = plot_vnf_timeseries(
                 csv_file,

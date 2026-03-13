@@ -117,6 +117,24 @@ def load_viirs_24(
     return df
 
 
+def load_viirs_24_matching(
+    pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Lulu/edk_out/unep_2kmflare_nearest.gpkg",
+):
+    """2 km search radius, joined to nearest flare"""
+    gdf = gpd.read_file(pth, driver="pyogrio")[
+        ["ch4_fluxra", "ch4_flux_1", "id_plume", "satellite", "tile_date", "sector", "IDMYC"]
+    ]  # ch4_flux_1 = ch4_fluxrate_std
+    gdf.rename(columns={"ch4_fluxra": "flux"}, inplace=True)
+    gdf["flux_lo"] = gdf["flux"] - gdf["ch4_flux_1"]
+    gdf["flux_hi"] = gdf["flux"] + gdf["ch4_flux_1"]
+    gdf["satellite"] = (
+        gdf["satellite"].str.split(" ").str[0].replace("Sentinel-5P/TROPOMI", "TROPOMI")
+    )  # remove additional words
+    gdf["datetime"] = pd.to_datetime(gdf["tile_date"])
+    gdf = gdf.drop(columns=["tile_date"])
+    return gdf
+
+
 def _clean_viirs_columns(df):
     """Rename VIIRS dataframe columns to consistent naming convention"""
     rename_map = {
@@ -421,10 +439,17 @@ def load_edited_plume_origins(
 ):
     gdf = gpd.read_file(pth, index_col="id_key")  # [fields]
     gdf["datetime"] = gdf.file.apply(_parse_msat_filename_date)
+    gdf["satellite"] = "MSAT"
     return gdf
 
 
-# load_edited_plume_origins()
+def load_comb_msat_imeo_origins():
+    gdf_msat = load_edited_plume_origins()
+    gdf_imeo = load_viirs_24_matching().rename(columns={"IDMYC": "IDMYC_manual"})
+    return gpd.GeoDataFrame(pd.concat([gdf_msat, gdf_imeo], ignore_index=True), crs=gdf_msat.crs)
+
+
+load_comb_msat_imeo_origins()
 
 
 def load_iea_emissions(
