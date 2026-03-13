@@ -7,7 +7,7 @@ import requests
 
 # --- Configuration ---
 # IDMYC from manual identification
-IDS = [11229, 11321, 11332, 11343, 11356, 11374, 11429, 11469, 11486, 11504, 11657, 11729]
+IDS = [11229, 11321, 11332, 11343, 11356, 11374, 11429, 11439, 11404, 11486, 11504, 11657, 11729]
 
 BASE_URL = "https://eogdata.mines.edu/wwwdata/downloads/vnf_profiles/profiles_multiyear"
 OUTPUT_DIR = Path(
@@ -59,7 +59,9 @@ def login(session: requests.Session, username: str, password: str) -> None:
     print("Logged in successfully.")
 
 
-def download_file(session: requests.Session, url: str, output_path: Path, timeout: int = 60) -> None:
+def download_file(
+    session: requests.Session, url: str, output_path: Path, timeout: int = 60
+) -> None:
     """Download a file via HTTP streaming and save to disk."""
     with session.get(url, stream=True, timeout=timeout, headers=HEADERS) as response:
         response.raise_for_status()

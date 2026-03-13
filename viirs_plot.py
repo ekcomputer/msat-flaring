@@ -7,6 +7,7 @@ import matplotlib.patches as mpatches
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+import datetime
 
 sys.path.insert(0, os.path.dirname(__file__))
 from load import load_edited_plume_origins
@@ -30,8 +31,8 @@ CLOUD_ORDER = ["clear", "cloudy", "no cloud data", "sunlit"]  # first goes on to
 # marker, size, line width
 DET_STYLE = {
     "detection": ("o", 14, 0.0),
-    "detection, no T": ("|", 12, 0.6),
-    "no detection": ("|", 28, 0.6),
+    "detection, no T": (2, 12, 0.6),
+    "no detection": (3, 28, 0.6),
 }
 DET_ZORDER = {"detection": 3, "detection, no T": 2, "no detection": 1}
 
@@ -183,9 +184,14 @@ def plot_vnf_timeseries(
     ax_rad, ax_temp, ax_flow = axes
 
     # ── Panel 1: Radiance M10 ────────────────────────────────────────────
-    _scatter(ax_rad, dates, df["Rad_M10"], cs, dt, ["detection", "detection, no T"])
+    _scatter(
+        ax_rad, dates, df["Rad_M10"], cs, dt, ["detection", "detection, no T"], marker_override="o"
+    )
     ax_rad.set_ylabel("Radiance M10\n(W/m²/sr/µm)")
-    ax_rad.set_ylim(bottom=0, top=np.nanpercentile(df["Rad_M10"].dropna(), 98) * 1.2)
+    if np.all(np.isnan(df["Rad_M10"])):
+        ax_rad.set_ylim(bottom=0)
+    else:
+        ax_rad.set_ylim(bottom=0, top=np.nanpercentile(df["Rad_M10"].dropna(), 98) * 1.2)
 
     # ── Panel 2: Temperature + rug ───────────────────────────────────────
     _scatter(ax_temp, dates, df["Temp_BB"], cs, dt, ["detection", "detection, no T"])
@@ -208,17 +214,17 @@ def plot_vnf_timeseries(
         cs,
         dt,
         ["no detection"],
-        marker_override="|",
+        marker_override=3,
     )
 
     _scatter(
         ax_temp,
         dates,
-        pd.Series(rug_y + 150, index=df.index),
+        pd.Series(rug_y, index=df.index),
         cs,
         dt,
         ["detection, no T"],
-        marker_override="|",
+        marker_override=2,
     )
 
     ax_temp.set_ylabel("Temperature (K)")
@@ -261,7 +267,10 @@ def plot_vnf_timeseries(
             )
 
     ax_flow.set_ylabel("Flared Gas Flow Rate\n(tonnes/hr)")
-    ax_flow.set_ylim(bottom=0, top=np.max([np.nanpercentile(flow_thr, 98), top_lim]) * 1.2)
+    if np.all(np.isnan(flow_thr)):
+        ax_flow.set_ylim(bottom=0)
+    else:
+        ax_flow.set_ylim(bottom=0, top=np.max([np.nanpercentile(flow_thr, 98), top_lim]) * 1.2)
     ax_flow.set_xlabel("Date")
 
     # ── Shared axes styling ──────────────────────────────────────────────
@@ -341,8 +350,8 @@ def plot_vnf_timeseries(
 if __name__ == "__main__":
     input_dir = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VNG/timeseries/scraped"
     output_dir = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/VNG/timeseries/scraped/edk_plots"
-    start_date = "2024-09-01"
-    end_date = "2025-06-30"
+    START_DATE = "2024-09-01"
+    END_DATE = "2025-06-30"
 
     os.makedirs(output_dir, exist_ok=True)
 
@@ -358,19 +367,20 @@ if __name__ == "__main__":
     idmyc1 = plumes_df["IDMYC_manual"].dropna().unique().tolist()
     idmyc2 = plumes_df["IDMYC2_manual"].dropna().unique().tolist()
     all_idmycs = sorted(set(idmyc1 + idmyc2))
+    # Note one flare sit (11439) is not listed in spatial file, because plume 21 already has two others (11343, 11404)
 
     ## Plots for each file in directory, no MSAT
     # import glob
     # for csv_file in glob.glob(os.path.join(input_dir, "*.csv")):
     #     filename = os.path.basename(csv_file)
     #     stem = os.path.splitext(filename)[0]
-    #     output_path = os.path.join(output_dir, f"{stem}_{start_date}_{end_date}.png")
+    #     output_path = os.path.join(output_dir, f"{stem}_{START_DATE}_{END_DATE}.png")
 
     #     try:
     #         fig, axes = plot_vnf_timeseries(
     #             csv_file,
-    #             start_date=start_date,
-    #             end_date=end_date,
+    #             start_date=START_DATE,
+    #             end_date=END_DATE,
     #         )
     #         fig.savefig(output_path, dpi=400, bbox_inches="tight")
     #         plt.close(fig)
@@ -382,7 +392,7 @@ if __name__ == "__main__":
     for IDMYC in all_idmycs:
         stem = f"site_{int(IDMYC)}_multiyear_vnf_series"
         csv_file = os.path.join(input_dir, f"{stem}.csv")
-        output_path = os.path.join(output_dir, f"{stem}_{start_date}_{end_date}.png")
+        output_path = os.path.join(output_dir, f"{stem}_{START_DATE}_{END_DATE}.png")
 
         if not os.path.exists(csv_file):
             print(f"CSV not found, skipping: {csv_file}")
@@ -407,10 +417,18 @@ if __name__ == "__main__":
             )
 
         try:
+            # overwrite start/end dates, using MSAT detection dates
+            START_DATE = (site_plumes["datetime"].min() - datetime.timedelta(days=45)).strftime(
+                "%Y-%m-%d"
+            )
+            END_DATE = (site_plumes["datetime"].max() + datetime.timedelta(days=45)).strftime(
+                "%Y-%m-%d"
+            )
+            output_path = os.path.join(output_dir, f"{stem}_{START_DATE}_{END_DATE}.png")
             fig, axes = plot_vnf_timeseries(
                 csv_file,
-                start_date=start_date,
-                end_date=end_date,
+                start_date=START_DATE,
+                end_date=END_DATE,
                 ch4_frac=0.8,
                 **plume_args,
             )
