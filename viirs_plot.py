@@ -35,8 +35,8 @@ DET_STYLE = {
     "no detection": (3, 28, 0.6),
 }
 DET_ZORDER = {"detection": 3, "detection, no T": 2, "no detection": 1}
-UNIQUE_SATS = ["MSAT", "IMEO"]  # for color-coding plume points
-SAT_COLORS = ["#feb200", "#d36816dd"]
+UNIQUE_SATS = ["IMEO", "MSAT"]  # for color-coding plume points
+SAT_COLORS = ["#d36816dd", "#feb200"]
 SAT_COLOR_MAP = dict(zip(UNIQUE_SATS, SAT_COLORS))
 
 # ── Classification helpers ──────────────────────────────────────────────────
@@ -85,7 +85,7 @@ def _build_title(df, iso=None, flare_type=None, category=None):
 # ── Core scatter helper ─────────────────────────────────────────────────────
 
 
-def _scatter(ax, dates, values, cloud_status, detection_type, det_types, marker_override=None):
+def _scatter(ax, dates, values, cloud_status, detection_type, det_types, marker_override=None, alpha=1.0):
     """Plot dates vs values split by cloud status × detection type."""
     for det in det_types:
         marker, ms, lw = DET_STYLE[det]
@@ -102,6 +102,7 @@ def _scatter(ax, dates, values, cloud_status, detection_type, det_types, marker_
                 marker=marker,
                 s=ms,
                 linewidths=lw,
+                alpha=alpha,
                 zorder=DET_ZORDER[det],
                 rasterized=True,
             )
@@ -173,7 +174,7 @@ def plot_vnf_timeseries(
 
     if df.empty:
         raise ValueError("No data in the requested date range.")
-
+    alpha = 1 if len(df) < 500 else 0.3
     df = _classify(df)
     dates = df["Date_Mscan"]
     cs = df["cloud_status"]
@@ -191,7 +192,14 @@ def plot_vnf_timeseries(
 
     # ── Panel 1: Radiance M10 ────────────────────────────────────────────
     _scatter(
-        ax_rad, dates, df["Rad_M10"], cs, dt, ["detection", "detection, no T"], marker_override="o"
+        ax_rad,
+        dates,
+        df["Rad_M10"],
+        cs,
+        dt,
+        ["detection", "detection, no T"],
+        marker_override="o",
+        alpha=alpha,
     )
     ax_rad.set_ylabel("Radiance M10\n(W/m²/sr/µm)")
     if np.all(np.isnan(df["Rad_M10"])):
@@ -200,7 +208,7 @@ def plot_vnf_timeseries(
         ax_rad.set_ylim(bottom=0, top=np.nanpercentile(df["Rad_M10"].dropna(), 98) * 1.2)
 
     # ── Panel 2: Temperature + rug ───────────────────────────────────────
-    _scatter(ax_temp, dates, df["Temp_BB"], cs, dt, ["detection", "detection, no T"])
+    _scatter(ax_temp, dates, df["Temp_BB"], cs, dt, ["detection", "detection, no T"], alpha=alpha)
 
     tavg = df["Temp_BB"].mean()
     ax_temp.axhline(tavg, color="black", linestyle="--", linewidth=0.8, zorder=5)
@@ -238,7 +246,17 @@ def plot_vnf_timeseries(
     # ax_temp.set_ylim(top=np.percentile(df["Temp_BB"].dropna(), 98))
 
     # ── Panel 3: Flow Rate ───────────────────────────────────────────────
-    _scatter(ax_flow, dates, flow_thr, cs, dt, ["detection", "detection, no T"])
+    _scatter(
+        ax_flow,
+        dates,
+        flow_thr,
+        cs,
+        dt,
+        ["detection", "detection, no T"],
+        alpha=alpha,
+    )
+
+    ## Add plumes with error bars, if provided
     top_lim = 0  # tmp
     if plume_date is not None and plume_flux is not None:
         top_lim = np.nanmax(plume_flux)
@@ -250,9 +268,7 @@ def plot_vnf_timeseries(
             p_hi = np.asarray(plume_high, dtype=float)
             yerr = np.array([p_flux - p_lo, p_hi - p_flux])
             # Color points by satellite
-            satellites = np.asarray(
-                satellite, dtype=object
-            )
+            satellites = np.asarray(satellite, dtype=object)
             if satellites is not None and len(satellites) == len(p_dates):
                 for sat in UNIQUE_SATS:
                     idx = satellites == sat
@@ -292,7 +308,7 @@ def plot_vnf_timeseries(
                 label="MSAT plume",
             )
 
-    ax_flow.set_ylabel("Flared Gas Flow Rate\n(tonnes/hr)")
+    ax_flow.set_ylabel("Methane flux\n(tonnes/hr)")
     if np.all(np.isnan(flow_thr)):
         ax_flow.set_ylim(bottom=0)
     else:
@@ -304,18 +320,18 @@ def plot_vnf_timeseries(
         ax.tick_params(axis="x", which="both", labelbottom=False)
         ax.grid(True, alpha=0.25, linewidth=0.5)
     axes[-1].tick_params(axis="x", labelbottom=True)
-    if start_date is not None:
-        axes[-1].xaxis.set_major_formatter(mdates.DateFormatter("%m-%y"))
-        axes[-1].xaxis.set_major_locator(mdates.MonthLocator())
-        axes[-1].xaxis.set_minor_locator(mdates.DayLocator(interval=5))
-    else:
+    if start_date is None or (pd.to_datetime(end_date) - pd.to_datetime(start_date)).days > 365 * 2:
         axes[-1].xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
         axes[-1].xaxis.set_major_locator(mdates.YearLocator())
         axes[-1].xaxis.set_minor_locator(mdates.MonthLocator())
+    else:
+        axes[-1].xaxis.set_major_formatter(mdates.DateFormatter("%m-%y"))
+        axes[-1].xaxis.set_major_locator(mdates.MonthLocator())
+        axes[-1].xaxis.set_minor_locator(mdates.DayLocator(interval=5))
 
     # ── Legend – two rows at top ─────────────────────────────────────────
     # Row 1: cloud-status colour swatches
-    cs_handles = [mpatches.Patch(color=CLOUD_COLORS[c], label=c) for c in CLOUD_ORDER]
+    cs_handles = [mpatches.Patch(color=CLOUD_COLORS[c], label=c) for c in CLOUD_ORDER[:-2]]
     # Row 2: detection-type markers (black) + Tavg dashed line + optional plume marker
     det_handles = [
         mlines.Line2D(
@@ -339,7 +355,7 @@ def plot_vnf_timeseries(
             mlines.Line2D(
                 [],
                 [],
-                color=SAT_COLORS[0],
+                color=SAT_COLORS[1],
                 marker="D",
                 markersize=5,
                 linewidth=0.8,
@@ -350,7 +366,7 @@ def plot_vnf_timeseries(
             mlines.Line2D(
                 [],
                 [],
-                color=SAT_COLORS[1],
+                color=SAT_COLORS[0],
                 marker="D",
                 markersize=5,
                 linewidth=0.8,
@@ -358,6 +374,18 @@ def plot_vnf_timeseries(
             )
         )
 
+    # Add label before legend boxes
+    # Place the label to the left of the legend row
+    fig.text(
+        0.235,
+        0.968,
+        "VIIRS flare detections:",
+        ha="left",
+        va="bottom",
+        fontsize=15,
+        # fontweight="bold",
+        transform=fig.transFigure,
+    )
     leg1 = fig.legend(
         handles=cs_handles,
         loc="upper center",
@@ -431,7 +459,7 @@ if __name__ == "__main__":
     #     except Exception as e:
     #         print(f"Error processing {filename}: {e}")
 
-    ## Add MSAT plumes
+    ## Add MSAT/IMEO plumes
     for IDMYC in all_idmycs:
         stem = f"site_{int(IDMYC)}_multiyear_vnf_series"
         csv_file = os.path.join(input_dir, f"{stem}.csv")
