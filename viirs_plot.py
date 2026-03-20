@@ -85,7 +85,9 @@ def _build_title(df, iso=None, flare_type=None, category=None):
 # ── Core scatter helper ─────────────────────────────────────────────────────
 
 
-def _scatter(ax, dates, values, cloud_status, detection_type, det_types, marker_override=None, alpha=1.0):
+def _scatter(
+    ax, dates, values, cloud_status, detection_type, det_types, marker_override=None, alpha=1.0
+):
     """Plot dates vs values split by cloud status × detection type."""
     for det in det_types:
         marker, ms, lw = DET_STYLE[det]
@@ -125,6 +127,7 @@ def plot_vnf_timeseries(
     plume_low=None,
     plume_high=None,
     satellite=None,
+    plume_axis=False,
 ):
     """
     Load a VNF multi-year site CSV and plot three time-series panels:
@@ -160,6 +163,9 @@ def plot_vnf_timeseries(
     satellite : array-like or None
         Satellite names corresponding to plume detections, for color-coding. If provided,
         must be same length as plume_date and plume_flux.
+    plume_axis : bool
+        If True, add a secondary y-axis for plume flux on the flow panel to accomadate quantified
+        plumes at different magnitudes than VNF flares.
 
     Returns
     -------
@@ -259,6 +265,8 @@ def plot_vnf_timeseries(
     ## Add plumes with error bars, if provided
     top_lim = 0  # tmp
     if plume_date is not None and plume_flux is not None:
+        if plume_axis is True:
+            ax_flow = ax_flow.twinx()
         top_lim = np.nanmax(plume_flux)
         p_dates = np.asarray(plume_date, dtype="datetime64[ns]")
         p_flux = np.asarray(plume_flux, dtype=float)
@@ -490,25 +498,26 @@ if __name__ == "__main__":
                 satellite=site_plumes["satellite"].tolist()
                 if "satellite" in site_plumes.columns
                 else None,
+                plume_axis=True,
             )
 
         try:
             # overwrite start/end dates, using satellite detection dates
-            START_DATE = (site_plumes["datetime"].min() - datetime.timedelta(days=45)).strftime(
-                "%Y-%m-%d"
-            )
-            END_DATE = (site_plumes["datetime"].max() + datetime.timedelta(days=45)).strftime(
-                "%Y-%m-%d"
-            )
+            # START_DATE = (site_plumes["datetime"].min() - datetime.timedelta(days=45)).strftime(
+            #     "%Y-%m-%d"
+            # )
+            # END_DATE = (site_plumes["datetime"].max() + datetime.timedelta(days=45)).strftime(
+            #     "%Y-%m-%d"
+            # )
 
             # overwrite start/end dates, using MSAT detection dates
             # Note: this will throw an error if I ever use flares with no MSAT detections
-            # START_DATE = (
-            #     site_plumes_msat["datetime"].min() - datetime.timedelta(days=45)
-            # ).strftime("%Y-%m-%d")
-            # END_DATE = (site_plumes_msat["datetime"].max() + datetime.timedelta(days=45)).strftime(
-            #     "%Y-%m-%d"
-            # )
+            START_DATE = (
+                site_plumes_msat["datetime"].min() - datetime.timedelta(days=45)
+            ).strftime("%Y-%m-%d")
+            END_DATE = (site_plumes_msat["datetime"].max() + datetime.timedelta(days=45)).strftime(
+                "%Y-%m-%d"
+            )
 
             output_path = os.path.join(output_dir, f"{stem}_{START_DATE}_{END_DATE}.png")
             fig, axes = plot_vnf_timeseries(

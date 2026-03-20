@@ -78,3 +78,5 @@ if __name__ == "__main__":
     print(bcm2mt(1.64) / 365.25 / 24 * 1e6)
     # largest MSAT detected BCM
     print(bcm2mt(0.37, 0.8) / 365.25 / 24 * 1e6)
+    # VNF detection limit
+    print(kg_hr2mt_yr(239))
