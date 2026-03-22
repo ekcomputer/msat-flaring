@@ -119,12 +119,14 @@ def load_viirs_24(
 
 def load_viirs_24_matching(
     pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Lulu/edk_out/unep_2kmflare_nearest.gpkg",
+    sector="Oil and Gas",
 ):
     """2 km search radius, joined to nearest flare"""
     gdf = gpd.read_file(pth, driver="pyogrio")[
         ["ch4_fluxra", "ch4_flux_1", "id_plume", "satellite", "tile_date", "sector", "IDMYC"]
     ]  # ch4_flux_1 = ch4_fluxrate_std
     gdf.rename(columns={"ch4_fluxra": "flux"}, inplace=True)
+    gdf = gdf[gdf["sector"] == sector]
     gdf["flux_lo"] = gdf["flux"] - gdf["ch4_flux_1"]
     gdf["flux_hi"] = gdf["flux"] + gdf["ch4_flux_1"]
     gdf["satellite"] = (
