@@ -68,6 +68,8 @@ if __name__ == "__main__":
     # Units
     # print(mmscmd2kg_hr(0.008, ch4_frac=1))
     # print(mmscmd2kg_hr(0.3, ch4_frac=0.8))
+    # AMAK project
+    print(kg_hr2mt_yr(mmscmd2kg_hr(3.8, ch4_frac=1)))
 
     # Units: m3 to kg natural gas (gas/hr req for 1 kW)
     # print(bcm2mt(0.210))
@@ -75,8 +77,8 @@ if __name__ == "__main__":
 
     # Units BCM / yr to tonnes / hr
     # Largest flare in world (Iraq)
-    print(bcm2mt(1.64) / 365.25 / 24 * 1e6)
+    # print(bcm2mt(1.64) / 365.25 / 24 * 1e6)
     # largest MSAT detected BCM
-    print(bcm2mt(0.37, 0.8) / 365.25 / 24 * 1e6)
+    # print(bcm2mt(0.37, 0.8) / 365.25 / 24 * 1e6)
     # VNF detection limit
-    print(kg_hr2mt_yr(239))
+    # print(kg_hr2mt_yr(239))
