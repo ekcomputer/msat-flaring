@@ -35,6 +35,14 @@ def kbd2ej(kbd):
     return kbd / 447.4343
 
 
+def kbd2bbblyr(kbd):
+    """Thousand barrels per day of oil to billion barrels per year
+
+    1 kbd = 0.00036525 bbl/yr
+    """
+    return kbd * 365.25 / 1_000_000
+
+
 def kboe2mcm(kboe):
     """Thousand barrels of oil equivalent to thousand cubic meters
 
