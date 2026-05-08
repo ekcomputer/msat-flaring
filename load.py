@@ -40,13 +40,19 @@ def load_flares_by_field(
     pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/shp/edk_out/flares_by_field.csv",
 ):
     """MSAT obs only"""
+    # Drop fields with no mapped flares
     gdf = (
         pd.read_csv(pth, index_col="OGIM_ID")
         .dropna(subset="Avg_temp.,_K_mean")
         .drop(columns="Unnamed: 0")
     )
     gdf_fields = load_ogim_fields().set_index("OGIM_ID")[["NAME"]]
-    return gdf.merge(gdf_fields, left_index=True, right_index=True, how="left")
+    gdf = gdf.merge(gdf_fields, left_index=True, right_index=True, how="left")
+    gdf.loc[2014305, "NAME"] = (
+        "ABTEYMOUR"  # name left out from OGIM (https://www.gem.wiki/Abteymour_Oil_Field_(Iran))
+    )
+    # see further QAQC in analysis/plot_plumes_vs_fieldsxflares_scripted.ipynb
+    return gdf
 
 
 def load_flares_by_complete_country(
