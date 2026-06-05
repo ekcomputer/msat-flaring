@@ -65,7 +65,7 @@ def _classify(df):
     return df
 
 
-def _build_title(df, iso=None, flare_type=None, category=None):
+def _build_title(df, iso=None, flare_type=None, category=None, tavg=None):
     lat = df["Lat_GMTCO"].median()
     lon = df["Lon_GMTCO"].median()
     site_id = int(df["flare_id"].iloc[0])
@@ -79,7 +79,9 @@ def _build_title(df, iso=None, flare_type=None, category=None):
         parts.append(f"Type: {flare_type}")
     if category:
         parts.append(f"Category: {category}")
-    parts += [f"Satellites: {sats}", f"ID: {site_id}"]
+    if tavg:
+        parts.append(f"Avg. Temp. = {tavg:.1f} K")
+    # parts += [f"Satellites: {sats}", f"ID: {site_id}"]
     return "  ".join(parts)
 
 
@@ -122,7 +124,7 @@ def plot_vnf_timeseries(
     iso=None,
     flare_type=None,
     category=None,
-    figsize=(14, 10),
+    figsize=(14, 7),
     plume_date=None,
     plume_flux=None,
     plume_low=None,
@@ -184,7 +186,7 @@ def plot_vnf_timeseries(
 
     if df.empty:
         raise ValueError("No data in the requested date range.")
-    alpha = 1 if len(df) < 500 else 0.3
+    alpha = max(0.4, 1 - len(df.query("(Date_Mscan > @start_date) & (Date_Mscan <= @end_date)")) / 2000)
     df = _classify(df)
     dates = df["Date_Mscan"]
     cs = df["cloud_status"]
@@ -192,15 +194,15 @@ def plot_vnf_timeseries(
     flow_thr = mmscmd2kg_hr(df["Flow_Rate"], ch4_frac=ch4_frac) / 1000
     sns.set_context(sns_context)
     fig, axes = plt.subplots(
-        3,
+        2,
         1,
         figsize=figsize,
         sharex=True,
         gridspec_kw={"hspace": 0.06},
     )
-    ax_rad, ax_temp, ax_flow = axes
+    ax_rad, ax_flow = axes
 
-    # ── Panel 1: Radiance M10 ────────────────────────────────────────────
+    # ── Panel 1: Radiance M10 and rug ────────────────────────────────────────────
     _scatter(
         ax_rad,
         dates,
@@ -212,27 +214,21 @@ def plot_vnf_timeseries(
         alpha=alpha,
     )
     ax_rad.set_ylabel("Radiance M10\n(W/m²/sr/µm)")
-    if np.all(np.isnan(df["Rad_M10"])):
-        ax_rad.set_ylim(bottom=0)
+    rad_valid = df["Rad_M10"].dropna()
+    span = rad_valid.quantile(0.97) - rad_valid.min()
+    if rad_valid.empty or np.all(np.isnan(df["Rad_M10"])).astype(bool):
+        rug_y = -0.3
+        y_bottom = -0.7
+        y_top = None
     else:
-        ax_rad.set_ylim(bottom=0, top=np.nanpercentile(df["Rad_M10"].dropna(), 98) * 1.2)
+        rug_y = rad_valid.min() - span * 0.1
+        y_bottom = rad_valid.min() - span * 0.2
+        y_top = np.nanpercentile(df["Rad_M10"].dropna(), 97) * 1.2
 
-    # ── Panel 2: Temperature + rug ───────────────────────────────────────
-    _scatter(ax_temp, dates, df["Temp_BB"], cs, dt, ["detection", "detection, no T"], alpha=alpha)
-
-    tavg = df["Temp_BB"].mean()
-    ax_temp.axhline(tavg, color="black", linestyle="--", linewidth=0.8, zorder=5)
-
-    # Rug: all observations placed below the temperature scatter data
-    temp_valid = df["Temp_BB"].dropna()
-    if not temp_valid.empty:
-        span = temp_valid.max() - temp_valid.min()
-        rug_y = temp_valid.min() - span * 0.22
-    else:
-        rug_y = 500.0
+    # Rug: all observations placed below the radiance scatter data
 
     _scatter(
-        ax_temp,
+        ax_rad,
         dates,
         pd.Series(rug_y, index=df.index),
         cs,
@@ -242,7 +238,7 @@ def plot_vnf_timeseries(
     )
 
     _scatter(
-        ax_temp,
+        ax_rad,
         dates,
         pd.Series(rug_y, index=df.index),
         cs,
@@ -251,11 +247,9 @@ def plot_vnf_timeseries(
         marker_override=2,
     )
 
-    ax_temp.set_ylabel("Temperature (K)")
-    ax_temp.set_ylim(bottom=rug_y - 60)
-    # ax_temp.set_ylim(top=np.percentile(df["Temp_BB"].dropna(), 98))
+    ax_rad.set_ylim(bottom=y_bottom, top=y_top)
 
-    # ── Panel 3: Flow Rate ───────────────────────────────────────────────
+    # ── Panel 2: Flow Rate ───────────────────────────────────────────────
     _scatter(
         ax_flow,
         dates,
@@ -357,10 +351,6 @@ def plot_vnf_timeseries(
             label=lbl,
         )
         for lbl, (m, _, _) in DET_STYLE.items()
-    ] + [
-        mlines.Line2D(
-            [], [], color="black", linestyle="--", linewidth=0.8, label=f"Tavg = {tavg:.1f}K"
-        ),
     ]
     if plume_date is not None and plume_flux is not None:
         det_handles.append(
@@ -416,11 +406,14 @@ def plot_vnf_timeseries(
         bbox_to_anchor=(0.5, 0.972),
     )
 
-    # ── Title (left-aligned, above legend) ──────────────────────────────
-    title = _build_title(df, iso=iso, flare_type=flare_type, category=category)
-    fig.suptitle(title, fontsize=16, x=0.01, ha="left", y=0.91)
+    # ── Title (above legend) ──────────────────────────────
+    tavg = df[df.cloud_status == "clear"]["Temp_BB"].mean()
+    title = _build_title(
+        df, iso=iso, flare_type=flare_type, category=category, tavg=tavg
+    )
+    fig.suptitle(title, fontsize=16, x=0.5, ha="center", y=0.91)
     if start_date is not None and end_date is not None:
-        axes[2].set_xlim(pd.Timestamp(start_date), pd.Timestamp(end_date))
+        axes[1].set_xlim(pd.Timestamp(start_date), pd.Timestamp(end_date))
     # fig.subplots_adjust(top=0.88, bottom=0.08, left=0.09, right=0.97, hspace=0.06)
     return fig, axes
 
