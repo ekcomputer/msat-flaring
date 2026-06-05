@@ -1,4 +1,5 @@
 def kg_hr2mt_yr(kg_hr):
+    """Convert kg / hr to megatonnes per year (Tg / yr)"""
     return kg_hr * 24 * 365 / 1e9
 
 
@@ -86,8 +87,17 @@ if __name__ == "__main__":
     # Units BCM / yr to tonnes / hr
     # Largest flare in world (Iraq)
     # print(bcm2mt(1.64) / 365.25 / 24 * 1e6)
-    print(bcm2mt(4.8))
+    # print(bcm2mt(4.8))
     # largest MSAT detected BCM
     # print(bcm2mt(0.37, 0.8) / 365.25 / 24 * 1e6)
     # VNF detection limit
     # print(kg_hr2mt_yr(239))
+
+    # print(kg_hr2mt_yr(6_200))
+
+    ## For table
+    print(mt_yr2kg_hr(bcm2mt(1, 0.8))/1e3)
+    print(mt_yr2kg_hr(bcm2mt(0.0479, 0.8)) / 1e3)
+    print(mt_yr2kg_hr(bcm2mt(0.0926, 0.8)) / 1e3)
+
+    print(kg_hr2mt_yr(11168))

@@ -179,6 +179,7 @@ if __name__ == "__main__":
 
     # Compute ONG fraction as 3regions_ONG / 3regions_flux
     # summary["ONG_fraction"] = (summary["ONG"] / summary["flux"]).replace([np.inf, -np.inf], np.nan)
+    # Convert from kg / hr to t / hr
     summary[["flux", "ONG"]] /= 1000
 
     # Write out
