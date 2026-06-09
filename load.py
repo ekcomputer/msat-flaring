@@ -129,7 +129,19 @@ def load_viirs_24_matching(
 ):
     """2 km search radius, joined to nearest flare"""
     gdf = gpd.read_file(pth, driver="pyogrio")[
-        ["ch4_fluxra", "ch4_flux_1", "Detection freq. 2024", "Avg temp., K", "id_plume", "satellite", "tile_date", "sector", "IDMYC"]
+        [
+            "ch4_fluxra",
+            "ch4_flux_1",
+            "Detection freq. 2024",
+            "Avg temp., K",
+            "id_plume",
+            "satellite",
+            "tile_date",
+            "sector",
+            "IDMYC",
+            "BCM 2024",
+            "distance",
+        ]
     ]  # ch4_flux_1 = ch4_fluxrate_std
     gdf.rename(columns={"ch4_fluxra": "flux"}, inplace=True)
     gdf = gdf[gdf["sector"] == sector]
