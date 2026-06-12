@@ -7,12 +7,12 @@ import geopandas as gpd
 import pandas as pd
 from shapely.geometry import box
 
-    """
+"""
      
-    Note: there is an error in /Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/MSAT/merged/dp_low_merged.gpkg, and it doesn't
-    include dp_low... so it needs to be recomputed and merged on VM...
+Note: /Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/MSAT/merged/dp_low_merged.gpkg
+only includes pixels with dp_low (cloud flag)
 
-    """
+"""
 def spatial_join_viirs_to_msat_clouds(
     viirs_path: str = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/shp/edk_out/viirs_b2km.gpkg",
     msat_path: str = "/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/MSAT/merged/dp_low_merged.gpkg",
@@ -168,4 +168,24 @@ def spatial_join_viirs_to_msat_clouds(
 
 
 if __name__ == "__main__":
-    spatial_join_viirs_to_msat_clouds()
+    # clouds
+    # spatial_join_viirs_to_msat_clouds(
+    #     viirs_path="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/shp/edk_out/viirs_b2km.gpkg",
+    #     msat_path="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/MSAT/merged/dp_low_merged.gpkg",
+    #     output_path="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/shp/edk_out/viirs_b2km_jn_msat_clouds.gpkg",
+    #     viirs_layer=None,
+    #     msat_layer=None,
+    #     output_layer="viirs_b2km_jn_msat_clouds",
+    #     chunk_size=100_000,
+    # )
+    # flare detections, need to afterwards manually remove VIIRS flares outside of MSAT detection area
+    # need to manually keep only mean_rad > 2.9e13
+    spatial_join_viirs_to_msat_clouds(
+        viirs_path="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/shp/edk_out/viirs_b1km.gpkg",
+        msat_path="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/MSAT/merged/high_rad_merged.gpkg",
+        output_path="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/shp/edk_out/viirs_b1km_jn_msat_flare.gpkg",
+        viirs_layer=None,
+        msat_layer=None,
+        output_layer="viirs_b1km_jn_msat_flare",
+        chunk_size=100_000,
+    )
