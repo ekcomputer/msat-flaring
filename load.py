@@ -155,6 +155,13 @@ def load_viirs_24_matching(
     return gdf
 
 
+def load_viirs_jn_msat_flares(pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Mines_EOG/shp/edk_out/viirs_b1km_jn_msat_flare.gpkg"):
+    gdf = gpd.read_file(pth)
+    gdf["cloud_status"] = "clear"
+    gdf["detection_type"] = "detection, no T"
+    return gdf
+
+
 def _clean_viirs_columns(df):
     """Rename VIIRS dataframe columns to consistent naming convention"""
     rename_map = {

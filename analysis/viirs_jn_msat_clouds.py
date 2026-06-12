@@ -160,10 +160,23 @@ def spatial_join_viirs_to_msat_clouds(
         joined, geometry=left_with_id.geometry.name, crs=msat_crs
     )
 
+    # Parse MSAT acquisition timestamp token (YYYYMMDDTHHMMSSZ) from file name.
+    timestamp_token = (
+        joined["file"]
+        .astype("string")
+        .str.extract(r"(\d{8}T\d{6}Z)", expand=False)
+    )
+    joined["msat_flare_date"] = pd.to_datetime(
+        timestamp_token,
+        format="%Y%m%dT%H%M%SZ",
+        errors="coerce",
+    )
+
     output_parent = Path(output_path).parent
     output_parent.mkdir(parents=True, exist_ok=True)
     joined.to_file(output_path, layer=output_layer, driver="GPKG")
     print(f"Saved to {output_path}")
+
     return joined
 
 

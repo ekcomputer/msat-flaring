@@ -2,6 +2,7 @@ import datetime
 import os
 import sys
 
+import geopandas as gpd
 import matplotlib.dates as mdates
 import matplotlib.lines as mlines
 import matplotlib.patches as mpatches
@@ -11,7 +12,11 @@ import pandas as pd
 import seaborn as sns
 
 sys.path.insert(0, os.path.dirname(__file__))
-from load import load_comb_msat_imeo_origins, load_edited_plume_origins
+from load import (
+    load_comb_msat_imeo_origins,
+    load_edited_plume_origins,
+    load_viirs_jn_msat_flares,
+)
 from units import mmscmd2kg_hr
 
 FILL = 999999  # sentinel passed to na_values at read time
@@ -23,8 +28,13 @@ CLOUD_COLORS = {
     "no cloud data": "#888888",
     "sunlit": "#2ca02c",
 }
-CLOUD_ORDER = ["clear", "cloudy", "no cloud data", "sunlit"]  # first goes on top
-
+CLOUD_ORDER = [
+    "clear",
+    "cloudy",
+    "no cloud data",
+    "sunlit",
+]  # first goes on top
+MEAN_RAD_THRESHOLD = 2.9e13  # from MSAT
 # ── Detection-type markers (marker, scatter s, linewidths) ──────────────────
 #   "detection"       → filled dot
 #   "detection, no T" → thin vertical bar (taller)
@@ -32,8 +42,13 @@ CLOUD_ORDER = ["clear", "cloudy", "no cloud data", "sunlit"]  # first goes on to
 # marker, size, line width
 DET_STYLE = {
     "detection": ("o", 14, 0.0),
-    "detection, no T": (2, 12, 0.6),
-    "no detection": (3, 28, 0.6),
+    "detection, no T": ("o", 12, 0.6),
+    "no detection": ("o", 28, 0.6),
+}
+DET_RUG_STYLE = {
+    "detection": ("o", 14, 0.0),  # used only in legend?
+    "detection, no T": (2, 90, 0.6),
+    "no detection": (3, 90, 0.6),
 }
 DET_ZORDER = {"detection": 3, "detection, no T": 2, "no detection": 1}
 UNIQUE_SATS = ["IMEO", "MSAT"]  # for color-coding plume points
@@ -65,7 +80,15 @@ def _classify(df):
     return df
 
 
-def _build_title(df, iso=None, flare_type=None, category=None, tavg=None):
+def _build_title(
+    df,
+    use_latlon=True,
+    iso=None,
+    flare_type=None,
+    category=None,
+    tavg=None,
+    IDMYC=None,
+):
     lat = df["Lat_GMTCO"].median()
     lon = df["Lon_GMTCO"].median()
     site_id = int(df["flare_id"].iloc[0])
@@ -74,13 +97,16 @@ def _build_title(df, iso=None, flare_type=None, category=None, tavg=None):
     parts = []
     if iso:
         parts.append(f"ISO: {iso}")
-    parts += [f"Lat: {lat:.4f}", f"Lon: {lon:.4f}"]
+    if use_latlon:
+        parts += [f"Lat: {lat:.4f}", f"Lon: {lon:.4f}"]
     if flare_type:
         parts.append(f"Type: {flare_type}")
     if category:
         parts.append(f"Category: {category}")
     if tavg:
         parts.append(f"Avg. Temp. = {tavg:.1f} K")
+    if IDMYC:
+        parts.append(f"Flare ID: {IDMYC}")
     # parts += [f"Satellites: {sats}", f"ID: {site_id}"]
     return "  ".join(parts)
 
@@ -89,13 +115,21 @@ def _build_title(df, iso=None, flare_type=None, category=None, tavg=None):
 
 
 def _scatter(
-    ax, dates, values, cloud_status, detection_type, det_types, marker_override=None, alpha=1.0
+    ax,
+    dates,
+    values,
+    cloud_status,
+    detection_type,
+    det_types,
+    type="main",  # versus rug
+    alpha=1.0,
 ):
-    """Plot dates vs values split by cloud status × detection type."""
+    """Plot dates vs values split by cloud status x detection type."""
     for det in det_types:
-        marker, ms, lw = DET_STYLE[det]
-        if marker_override is not None:
-            marker = marker_override
+        if type == "main":
+            marker, ms, lw = DET_STYLE[det]
+        elif type == "rug":
+            marker, ms, lw = DET_RUG_STYLE[det]
         for cs in reversed(CLOUD_ORDER):
             mask = (cloud_status == cs) & (detection_type == det)
             if not mask.any():
@@ -111,6 +145,19 @@ def _scatter(
                 zorder=DET_ZORDER[det],
                 rasterized=True,
             )
+
+
+def _define_rug_params(df):
+    "df should have just one entry"
+    values_valid = df.dropna()
+    if values_valid.empty or np.all(np.isnan(df)).astype(bool):
+        return -0.3, -0.7, None
+
+    span = values_valid.quantile(0.97) - values_valid.min()
+    rug_y = values_valid.min() - span * 0.1
+    y_bottom = values_valid.min() - span * 0.2
+    y_top = np.nanpercentile(values_valid, 97) * 1.2
+    return rug_y, y_bottom, y_top
 
 
 # ── Main plotting function ──────────────────────────────────────────────────
@@ -131,6 +178,7 @@ def plot_vnf_timeseries(
     plume_high=None,
     satellite=None,
     plume_axis=False,
+    use_msat_detection: bool = True,
     sns_context="notebook",
 ):
     """
@@ -168,8 +216,10 @@ def plot_vnf_timeseries(
         Satellite names corresponding to plume detections, for color-coding. If provided,
         must be same length as plume_date and plume_flux.
     plume_axis : bool
-        If True, add a secondary y-axis for plume flux on the flow panel to accomadate quantified
+        If True, add a secondary y-axis for plume flux on the flow panel to accommodate quantified
         plumes at different magnitudes than VNF flares.
+    msat_detection_dates : array-like of datetime.datetime or None
+        If provided, these dates will be used to plot MSAT clear/cloudy detections
     sns_context : str
         Seaborn scale for plot aesthetics, e.g. "notebook" (default), "talk", "paper", etc.
 
@@ -178,7 +228,12 @@ def plot_vnf_timeseries(
     fig, axes : Figure and array of 3 Axes [rad, temp, flow].
     """
     df = pd.read_csv(csv_path, parse_dates=["Date_Mscan"], na_values=FILL)
-
+    if use_msat_detection is True:
+        mflares_df = load_viirs_jn_msat_flares()
+        mflares_mask = mflares_df["IDMYC"] == IDMYC
+        mflares_df = mflares_df[mflares_mask].query(
+            "mean_rad > @MEAN_RAD_THRESHOLD"
+        )
     if start_date is not None:
         df = df[df["Date_Mscan"] >= pd.Timestamp(start_date)]
     if end_date is not None:
@@ -186,7 +241,14 @@ def plot_vnf_timeseries(
 
     if df.empty:
         raise ValueError("No data in the requested date range.")
-    alpha = max(0.4, 1 - len(df.query("(Date_Mscan > @start_date) & (Date_Mscan <= @end_date)")) / 2000)
+    alpha = max(
+        0.4,
+        1
+        - len(
+            df.query("(Date_Mscan > @start_date) & (Date_Mscan <= @end_date)")
+        )
+        / 2000,
+    )
     df = _classify(df)
     dates = df["Date_Mscan"]
     cs = df["cloud_status"]
@@ -210,20 +272,10 @@ def plot_vnf_timeseries(
         cs,
         dt,
         ["detection", "detection, no T"],
-        marker_override="o",
         alpha=alpha,
     )
     ax_rad.set_ylabel("Radiance M10\n(W/m²/sr/µm)")
-    rad_valid = df["Rad_M10"].dropna()
-    span = rad_valid.quantile(0.97) - rad_valid.min()
-    if rad_valid.empty or np.all(np.isnan(df["Rad_M10"])).astype(bool):
-        rug_y = -0.3
-        y_bottom = -0.7
-        y_top = None
-    else:
-        rug_y = rad_valid.min() - span * 0.1
-        y_bottom = rad_valid.min() - span * 0.2
-        y_top = np.nanpercentile(df["Rad_M10"].dropna(), 97) * 1.2
+    rug_y, y_bottom, y_top = _define_rug_params(df["Rad_M10"])
 
     # Rug: all observations placed below the radiance scatter data
 
@@ -234,7 +286,7 @@ def plot_vnf_timeseries(
         cs,
         dt,
         ["no detection"],
-        marker_override=3,
+        type="rug",
     )
 
     _scatter(
@@ -244,7 +296,7 @@ def plot_vnf_timeseries(
         cs,
         dt,
         ["detection, no T"],
-        marker_override=2,
+        type="rug",
     )
 
     ax_rad.set_ylim(bottom=y_bottom, top=y_top)
@@ -313,12 +365,29 @@ def plot_vnf_timeseries(
                 zorder=10,
                 label="MSAT plume",
             )
+    # Rug for MSAT flare detection: all observations placed above volume data
+    rug_y, y_bottom, y_top = _define_rug_params(flow_thr)
+    msat_detection_dates = mflares_df["msat_flare_date"]
+    cs = mflares_df["cloud_status"]
+    dt = mflares_df["detection_type"]
+    _scatter(
+        ax_flow,
+        msat_detection_dates,
+        pd.Series(rug_y, index=mflares_df.index),
+        cs,
+        dt,
+        ["detection, no T"],
+        type="rug",
+    )
 
     ax_flow.set_ylabel("Methane flux\n(tonnes/hr)")
     if np.all(np.isnan(flow_thr)):
-        ax_flow.set_ylim(bottom=0)
+        ax_flow.set_ylim(bottom=y_bottom)
     else:
-        ax_flow.set_ylim(bottom=0, top=np.max([np.nanpercentile(flow_thr, 98), top_lim]) * 1.2)
+        ax_flow.set_ylim(
+            bottom=y_bottom,
+            top=y_top,
+        )
     ax_flow.set_xlabel("Date")
 
     # ── Shared axes styling ──────────────────────────────────────────────
@@ -326,7 +395,11 @@ def plot_vnf_timeseries(
         ax.tick_params(axis="x", which="both", labelbottom=False)
         ax.grid(True, alpha=0.25, linewidth=0.5)
     axes[-1].tick_params(axis="x", labelbottom=True)
-    if start_date is None or (pd.to_datetime(end_date) - pd.to_datetime(start_date)).days > 365 * 2:
+    if (
+        start_date is None
+        or (pd.to_datetime(end_date) - pd.to_datetime(start_date)).days
+        > 365 * 2
+    ):
         axes[-1].xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
         axes[-1].xaxis.set_major_locator(mdates.YearLocator())
         axes[-1].xaxis.set_minor_locator(mdates.MonthLocator())
@@ -337,8 +410,10 @@ def plot_vnf_timeseries(
 
     # ── Legend – two rows at top ─────────────────────────────────────────
     # Row 1: cloud-status colour swatches
-    cs_handles = [mpatches.Patch(color=CLOUD_COLORS[c], label=c) for c in CLOUD_ORDER[:-2]]
-    # Row 2: detection-type markers (black) + Tavg dashed line + optional plume marker
+    cs_handles = [
+        mpatches.Patch(color=CLOUD_COLORS[c], label=c) for c in CLOUD_ORDER[:-2]
+    ]
+    # Row 2: detection-type markers (black)
     det_handles = [
         mlines.Line2D(
             [],
@@ -350,10 +425,12 @@ def plot_vnf_timeseries(
             markeredgewidth=0.8,
             label=lbl,
         )
-        for lbl, (m, _, _) in DET_STYLE.items()
+        for lbl, (m, _, _) in DET_RUG_STYLE.items()
     ]
+
+    plume_handles = []
     if plume_date is not None and plume_flux is not None:
-        det_handles.append(
+        plume_handles.append(
             mlines.Line2D(
                 [],
                 [],
@@ -361,10 +438,10 @@ def plot_vnf_timeseries(
                 marker="D",
                 markersize=5,
                 linewidth=0.8,
-                label="MSAT plume",
+                label="MSAT",
             )
         )
-        det_handles.append(
+        plume_handles.append(
             mlines.Line2D(
                 [],
                 [],
@@ -372,7 +449,7 @@ def plot_vnf_timeseries(
                 marker="D",
                 markersize=5,
                 linewidth=0.8,
-                label="IMEO plume",
+                label="IMEO",
             )
         )
 
@@ -380,8 +457,8 @@ def plot_vnf_timeseries(
     # Place the label to the left of the legend row
     fig.text(
         0.235,
-        0.968,
-        "VIIRS flare detections:",
+        0.954,
+        "Flare detections:",
         ha="left",
         va="bottom",
         fontsize=15,
@@ -404,14 +481,29 @@ def plot_vnf_timeseries(
         frameon=False,
         fontsize=14,
         bbox_to_anchor=(0.5, 0.972),
+        # title="Flare detections",
     )
+    if plume_handles:
+        fig.legend(
+            handles=plume_handles,
+            loc="upper left",
+            ncol=1,
+            frameon=False,
+            fontsize=14,
+            title="Plume detections",
+            title_fontsize=14,
+            bbox_to_anchor=(0.78, 1.02),
+        )
 
     # ── Title (above legend) ──────────────────────────────
     tavg = df[df.cloud_status == "clear"]["Temp_BB"].mean()
-    title = _build_title(
-        df, iso=iso, flare_type=flare_type, category=category, tavg=tavg
+    # title = _build_title(
+    #     df, iso=iso, flare_type=flare_type, category=category, tavg=tavg
+    # )
+    title = _build_title(df, use_latlon=False, IDMYC=IDMYC)
+    fig.suptitle(
+        title, fontsize=14, x=ax_rad.get_position().x0, ha="left", y=0.91
     )
-    fig.suptitle(title, fontsize=16, x=0.5, ha="center", y=0.91)
     if start_date is not None and end_date is not None:
         axes[1].set_xlim(pd.Timestamp(start_date), pd.Timestamp(end_date))
     # fig.subplots_adjust(top=0.88, bottom=0.08, left=0.09, right=0.97, hspace=0.06)
@@ -431,7 +523,9 @@ if __name__ == "__main__":
     # plumes_df = load_edited_plume_origins()
     plumes_df = load_comb_msat_imeo_origins()  # include IMEO
     # combine all non-msat satellites
-    plumes_df["satellite"] = plumes_df["satellite"].where(plumes_df["satellite"] == "MSAT", "IMEO")
+    plumes_df["satellite"] = plumes_df["satellite"].where(
+        plumes_df["satellite"] == "MSAT", "IMEO"
+    )
 
     # units
     plumes_df["flux_lo"] = np.maximum(plumes_df["flux_lo"], 0)
@@ -439,6 +533,8 @@ if __name__ == "__main__":
     plumes_df["flux"] = plumes_df["flux"] / 1000
     plumes_df["flux_hi"] = plumes_df["flux_hi"] / 1000
 
+    # load msat flare detections
+    # mflares_df = load_viirs_jn_msat_flares()
     # Collect unique IDMYCs from both manual columns, ignoring NaN
     idmyc1 = plumes_df["IDMYC_manual"].dropna().astype(int).tolist()
     idmyc2 = plumes_df["IDMYC2_manual"].dropna().astype(int).tolist()
@@ -468,7 +564,9 @@ if __name__ == "__main__":
     for IDMYC in all_idmycs:
         stem = f"site_{IDMYC}_multiyear_vnf_series"
         csv_file = os.path.join(input_dir, f"{stem}.csv")
-        output_path = os.path.join(output_dir, f"{stem}_{START_DATE}_{END_DATE}.png")
+        output_path = os.path.join(
+            output_dir, f"{stem}_{START_DATE}_{END_DATE}.png"
+        )
 
         if not os.path.exists(csv_file):
             # Skip flares with no MSAT detection
@@ -476,10 +574,16 @@ if __name__ == "__main__":
             continue
 
         # Gather all plume rows associated with this IDMYC (from either column)
-        mask = (plumes_df["IDMYC_manual"] == IDMYC) | (plumes_df["IDMYC2_manual"] == IDMYC)
+        mask = (plumes_df["IDMYC_manual"] == IDMYC) | (
+            plumes_df["IDMYC2_manual"] == IDMYC
+        )
         site_plumes = plumes_df[mask].dropna(subset=["datetime", "flux"])
         site_plumes_msat = site_plumes[site_plumes["satellite"] == "MSAT"]
 
+        # mflares_mask = mflares_df["IDMYC"] == IDMYC
+        # site_flares_msat = mflares_df[mflares_mask].query(
+        #     "mean_rad > @MEAN_RAD_THRESHOLD"
+        # )
         if site_plumes.empty:
             plume_args = {}
         else:
@@ -487,26 +591,31 @@ if __name__ == "__main__":
                 plume_date=site_plumes["datetime"].tolist(),
                 plume_flux=site_plumes["flux"].tolist(),
                 plume_low=(
-                    site_plumes["flux_lo"].tolist() if "flux_lo" in site_plumes.columns else None
+                    site_plumes["flux_lo"].tolist()
+                    if "flux_lo" in site_plumes.columns
+                    else None
                 ),
                 plume_high=(
-                    site_plumes["flux_hi"].tolist() if "flux_hi" in site_plumes.columns else None
+                    site_plumes["flux_hi"].tolist()
+                    if "flux_hi" in site_plumes.columns
+                    else None
                 ),
                 satellite=(
                     site_plumes["satellite"].tolist()
                     if "satellite" in site_plumes.columns
                     else None
                 ),
+                # msat_detection_dates=site_flares_msat.msat_flare_date.unique().tolist(),
             )
 
         try:
             # overwrite start/end dates, using satellite detection dates
-            START_DATE = (site_plumes["datetime"].min() - datetime.timedelta(days=45)).strftime(
-                "%Y-%m-%d"
-            )
-            END_DATE = (site_plumes["datetime"].max() + datetime.timedelta(days=45)).strftime(
-                "%Y-%m-%d"
-            )
+            START_DATE = (
+                site_plumes["datetime"].min() - datetime.timedelta(days=45)
+            ).strftime("%Y-%m-%d")
+            END_DATE = (
+                site_plumes["datetime"].max() + datetime.timedelta(days=45)
+            ).strftime("%Y-%m-%d")
 
             # overwrite start/end dates, using MSAT detection dates
             # Note: this will throw an error if I ever use flares with no MSAT detections
@@ -517,12 +626,14 @@ if __name__ == "__main__":
             #     "%Y-%m-%d"
             # )
 
-            output_path = os.path.join(output_dir, f"{stem}_{START_DATE}_{END_DATE}.png")
+            output_path = os.path.join(
+                output_dir, f"{stem}_{START_DATE}_{END_DATE}.png"
+            )
             fig, axes = plot_vnf_timeseries(
                 csv_file,
                 start_date=START_DATE,
                 end_date=END_DATE,
-                ch4_frac=0.8,
+                ch4_frac=0.7,
                 # plume_axis=True,
                 plume_axis=False,
                 sns_context="talk",
