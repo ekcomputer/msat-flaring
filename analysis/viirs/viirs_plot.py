@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 
-sys.path.insert(0, os.path.dirname(__file__))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
 from load import (
     load_comb_msat_imeo_origins,
     load_edited_plume_origins,
@@ -36,21 +36,22 @@ CLOUD_ORDER = [
 ]  # first goes on top
 MEAN_RAD_THRESHOLD = 2.9e13  # from MSAT
 # ── Detection-type markers (marker, scatter s, linewidths) ──────────────────
-#   "detection"       → filled dot
-#   "detection, no T" → thin vertical bar (taller)
-#   "no detection"    → thin vertical bar (shorter, rug only)
+#   "detection"    → filled dot
+#   "no detection" → thin vertical bar (rug only)
 # marker, size, line width
 DET_STYLE = {
     "detection": ("o", 14, 0.0),
-    "detection, no T": ("o", 12, 0.6),
     "no detection": ("o", 28, 0.6),
 }
 DET_RUG_STYLE = {
-    "detection": ("o", 14, 0.0),  # used only in legend?
-    "detection, no T": (2, 90, 0.6),
+    "detection": ("o", 14, 0.0),
     "no detection": (3, 90, 0.6),
 }
-DET_ZORDER = {"detection": 3, "detection, no T": 2, "no detection": 1}
+# Dedicated style for MSAT flare-detection rug marks.
+MSAT_DET_RUG_STYLE = {
+    "detection": (11, 75, 0.6),
+}
+DET_ZORDER = {"detection": 3, "no detection": 1}
 UNIQUE_SATS = ["IMEO", "MSAT"]  # for color-coding plume points
 SAT_COLORS = ["#7f25c8dd", "#fe9400"]
 SAT_COLOR_MAP = dict(zip(UNIQUE_SATS, SAT_COLORS))
@@ -69,14 +70,9 @@ def _classify(df):
     cs[df["Sunlit"] == 1] = "sunlit"
     df["cloud_status"] = cs
 
-    # Detection type
+    # Detection type: collapse any valid radiance into "detection".
     no_det = df["Rad_M10"].isna()
-    det_no_temp = df["Rad_M10"].notna() & df["Temp_BB"].isna()
-    df["detection_type"] = np.where(
-        no_det,
-        "no detection",
-        np.where(det_no_temp, "detection, no T", "detection"),
-    )
+    df["detection_type"] = np.where(no_det, "no detection", "detection")
     return df
 
 
@@ -106,7 +102,7 @@ def _build_title(
     if tavg:
         parts.append(f"Avg. Temp. = {tavg:.1f} K")
     if IDMYC:
-        parts.append(f"Flare ID: {IDMYC}")
+        parts.append(f"VNF ID: {IDMYC}")
     # parts += [f"Satellites: {sats}", f"ID: {site_id}"]
     return "  ".join(parts)
 
@@ -130,6 +126,8 @@ def _scatter(
             marker, ms, lw = DET_STYLE[det]
         elif type == "rug":
             marker, ms, lw = DET_RUG_STYLE[det]
+        elif type == "msat_rug":
+            marker, ms, lw = MSAT_DET_RUG_STYLE[det]
         for cs in reversed(CLOUD_ORDER):
             mask = (cloud_status == cs) & (detection_type == det)
             if not mask.any():
@@ -271,7 +269,7 @@ def plot_vnf_timeseries(
         df["Rad_M10"],
         cs,
         dt,
-        ["detection", "detection, no T"],
+        ["detection"],
         alpha=alpha,
     )
     ax_rad.set_ylabel("Radiance M10\n(W/m²/sr/µm)")
@@ -289,15 +287,24 @@ def plot_vnf_timeseries(
         type="rug",
     )
 
-    _scatter(
-        ax_rad,
-        dates,
-        pd.Series(rug_y, index=df.index),
-        cs,
-        dt,
-        ["detection, no T"],
-        type="rug",
-    )
+    # Rug for MSAT flare detection: axis 0, slightly above the regular rug.
+    if use_msat_detection is True and not mflares_df.empty:
+        if y_top is None:
+            msat_rug_y = rug_y + 0.05
+        else:
+            msat_rug_y = rug_y + 0.02 * (y_top - y_bottom)
+        msat_detection_dates = mflares_df["msat_flare_date"]
+        cs_msat = mflares_df["cloud_status"]
+        dt_msat = mflares_df["detection_type"]
+        _scatter(
+            ax_rad,
+            msat_detection_dates,
+            pd.Series(msat_rug_y, index=mflares_df.index),
+            cs_msat,
+            dt_msat,
+            ["detection"],
+            type="msat_rug",
+        )
 
     ax_rad.set_ylim(bottom=y_bottom, top=y_top)
 
@@ -308,7 +315,7 @@ def plot_vnf_timeseries(
         flow_thr,
         cs,
         dt,
-        ["detection", "detection, no T"],
+        ["detection"],
         alpha=alpha,
     )
 
@@ -365,28 +372,13 @@ def plot_vnf_timeseries(
                 zorder=10,
                 label="MSAT plume",
             )
-    # Rug for MSAT flare detection: all observations placed above volume data
-    rug_y, y_bottom, y_top = _define_rug_params(flow_thr)
-    msat_detection_dates = mflares_df["msat_flare_date"]
-    cs = mflares_df["cloud_status"]
-    dt = mflares_df["detection_type"]
-    _scatter(
-        ax_flow,
-        msat_detection_dates,
-        pd.Series(rug_y, index=mflares_df.index),
-        cs,
-        dt,
-        ["detection, no T"],
-        type="rug",
-    )
-
     ax_flow.set_ylabel("Methane flux\n(tonnes/hr)")
     if np.all(np.isnan(flow_thr)):
         ax_flow.set_ylim(bottom=y_bottom)
     else:
         ax_flow.set_ylim(
-            bottom=y_bottom,
-            top=y_top,
+            bottom=0,
+            top=np.max([np.nanpercentile(flow_thr, 98), top_lim]) * 1.2,
         )
     ax_flow.set_xlabel("Date")
 
@@ -420,13 +412,25 @@ def plot_vnf_timeseries(
             [],
             color="black",
             marker=m,
-            markersize=5,
+            markersize=10,
             linewidth=0,
             markeredgewidth=0.8,
             label=lbl,
         )
         for lbl, (m, _, _) in DET_RUG_STYLE.items()
     ]
+    det_handles.append(
+        mlines.Line2D(
+            [],
+            [],
+            color=CLOUD_COLORS["clear"],
+            marker=MSAT_DET_RUG_STYLE["detection"][0],
+            markersize=10,
+            linewidth=0,
+            markeredgewidth=MSAT_DET_RUG_STYLE["detection"][2],
+            label="MSAT detection",
+        )
+    )
 
     plume_handles = []
     if plume_date is not None and plume_flux is not None:
