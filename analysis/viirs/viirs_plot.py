@@ -20,7 +20,7 @@ from load import (
 from units import mmscmd2kg_hr
 
 FILL = 999999  # sentinel passed to na_values at read time
-
+CH4_FRAC = 0.7
 # ── Cloud-status colours (blue=clear, red=cloudy, grey=no data, green=sunlit) ──
 CLOUD_COLORS = {
     "clear": "#1f77b4",
@@ -633,7 +633,7 @@ if __name__ == "__main__":
                 csv_file,
                 start_date=START_DATE,
                 end_date=END_DATE,
-                ch4_frac=0.7,
+                ch4_frac=CH4_FRAC,
                 # plume_axis=True,
                 plume_axis=False,
                 sns_context="talk",
