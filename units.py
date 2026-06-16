@@ -11,8 +11,12 @@ def mt_yr2kg_hr(mt_yr):
 def bcm2mt(bcm, ch4_frac=1):
     """BCM to megatonnes (Tg)
     Same as m3 to kg natural gas
+    35.3145 cubic feet per cubic meter
+    20.3 kg CH4 per cubic foot of natural gas
+    Density of gas: 0.76 Kg/SCM
     Conversion factor is 0.7168945 * ch4_frac
     """
+
     return bcm * 35.3146667 * 1000000 * 20.3 / 1000 / 1000000 * ch4_frac
 
 
