@@ -126,9 +126,14 @@ def load_viirs_24(
 def load_viirs_24_matching(
     pth="/Volumes/metis/MSAT/l4_core/multi_pass_analysis/Flaring_data/Lulu/edk_out/unep_2kmflare_nearest.gpkg",
     sector="Oil and Gas",
+    observed_region=True,
 ):
     """2 km search radius, joined to nearest flare"""
-    gdf = gpd.read_file(pth, driver="pyogrio")[
+    if observed_region == True:
+        mask = load_outline()
+    else:
+        mask = None
+    gdf = gpd.read_file(pth, driver="pyogrio", mask=mask)[
         [
             "ch4_fluxra",
             "ch4_flux_1",
